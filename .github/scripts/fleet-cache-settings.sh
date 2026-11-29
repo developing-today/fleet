@@ -24,11 +24,13 @@
 # fleet-executor-prep sweeps restored build scripts. Restored
 # node_modules is guarded separately by fleet-deps-sentinel.sh.
 #
-# Restore keys keep two fallbacks after any caller-supplied keys:
+# Restore keys keep one fallback after any caller-supplied keys:
 # the legacy per-ref prefix for this same dependency hash (so the
 # first runs after this change can still warm-start from a cache
-# saved under the old key shape), then the bare OS prefix (cold
-# start warmth for the fingerprinted cargo/go caches).
+# saved under the old key shape). The bare OS prefix fallback is
+# dropped (upstream dezren39/fleet 0a9136d, code#16819): it could
+# restore any cache saved for this OS, including a foreign
+# dependency set, under a familiar name.
 #
 # Environment (inputs):
 #   TARGET_DIR          target checkout directory (default: target)
@@ -112,7 +114,7 @@ restore_keys="$extra_restore_keys"
 if [ -n "$restore_keys" ]; then
   restore_keys="${restore_keys}"$'\n'
 fi
-restore_keys="${restore_keys}${cache_prefix}-${runner_os}-${dependency_hash}-"$'\n'"${cache_prefix}-${runner_os}-"
+restore_keys="${restore_keys}${cache_prefix}-${runner_os}-${dependency_hash}-"
 {
   printf 'key=%s\n' "$cache_key"
   printf 'paths<<FLEET_CACHE_PATHS\n%s\nFLEET_CACHE_PATHS\n' "$cache_paths"
