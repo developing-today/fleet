@@ -416,7 +416,7 @@ jobs:
           fi
       - name: Check out the target repo (GHCR_ORG_PAT)
         if: ${{ matrix.mode == 'single' && steps.auth.outputs.has_token == 'true' }}
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ${{ matrix.repo }}
           ref: ${{ matrix.ref }}
@@ -471,7 +471,7 @@ jobs:
             git clone "${clone_args[@]}" "$url" "$dest"
           done < <(jq -c '.[]' <<<"$CHECKOUTS_JSON")
       - name: Check out the runner repository (for the executor prep script)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: .fleet-runner
       # Make the executor boring BEFORE the command runs (code#13159,
@@ -490,7 +490,7 @@ jobs:
           bash .fleet-runner/.github/scripts/fleet-executor-prep.sh
       - name: Restore actions/cache (opt-in per entry)
         if: ${{ matrix.cache_key != '' }}
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ matrix.cache_path }}
           key: ${{ matrix.cache_key }}

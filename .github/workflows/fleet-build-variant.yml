@@ -65,7 +65,7 @@ jobs:
       aligned: ${{ steps.cmp.outputs.aligned }}
       targets: ${{ steps.cmp.outputs.targets }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: false
       - name: Compare submodule pins against upstream HEADs
@@ -103,7 +103,7 @@ jobs:
       image: ghcr.io/dezren39/fleet-build:base
       options: --user root
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: false
       - name: Init this repo's submodule and advance it to the target pin
@@ -125,7 +125,7 @@ jobs:
           echo "nar-key=fleet-nar-variant-${{ matrix.repo }}-$shell-${{ hashFiles(format('{0}/flake.lock', matrix.repo)) }}" >> "$GITHUB_OUTPUT"
       - name: Restore nar cache
         id: nar
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: nar-cache
           key: ${{ steps.key.outputs.nar-key }}
@@ -173,7 +173,7 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: false
       - name: Download per-repo nar caches
@@ -291,7 +291,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: false
       - name: Advance the submodule pointers to the targets and push
@@ -325,7 +325,7 @@ jobs:
       issues: write
       actions: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: false
       - name: File or update the standing per-leg issues

@@ -112,7 +112,7 @@ jobs:
           echo "fetched job $JOB_ID (submodule $submodule, ref '${ref:-<recorded SHA>}', commands $(wc -c < "$RUNNER_TEMP/job-commands.sh") bytes)"
 
       - name: Check out the fleet repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: false
 

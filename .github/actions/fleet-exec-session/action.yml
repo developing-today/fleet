@@ -80,7 +80,7 @@ runs:
 
     - name: Checkout target repo (session working directory)
       if: ${{ inputs.repo != '' }}
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         repository: ${{ inputs.repo }}
         ref: ${{ inputs.ref }}
@@ -90,7 +90,7 @@ runs:
 
     - name: Checkout code for the agent build
       if: ${{ inputs.agent_ref != '' }}
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         repository: developing-today/code
         ref: ${{ inputs.agent_ref }}
