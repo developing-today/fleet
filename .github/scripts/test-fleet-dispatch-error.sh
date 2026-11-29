@@ -64,6 +64,21 @@ upload_line=$(grep -nF 'Upload command log on failure or cancellation' "$action"
 [ "$run_line" -lt "$report_line" ] && [ "$report_line" -lt "$upload_line" ] ||
   fail "steps out of order: run=$run_line report=$report_line upload=$upload_line"
 
+# (4b) code#17018 wiring: the action provisions nix on macOS
+# (the gap that produced the first exit-127 dispatch), the Run
+# command step records its exit code in the preserved log, and
+# the report step carries the exit-127 classification branch.
+grep -Fq 'name: Install Nix on macOS' "$action" ||
+  fail "no 'Install Nix on macOS' step in the fleet-command action"
+grep -Fq 'DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa' "$action" ||
+  fail "nix installer action pin missing from the fleet-command action"
+grep -Fq '[fleet-command] command exit code: $command_status' "$action" ||
+  fail "Run command step does not record its exit code in the command log"
+grep -Fq 'command exit code: 127' "$action" ||
+  fail "exit-127 classification guard missing from the report step"
+grep -Fq 'command not found (exit 127)' "$action" ||
+  fail "exit-127 classification class label missing from the report step"
+
 # (5) Functional: the classification grep matches cargo's
 # pre-compilation errors and does not match a genuine test
 # failure's output.
@@ -95,5 +110,53 @@ printf 'error: cannot specify features for packages outside of workspace\n' > "$
 } > "$tmp/genuine.log"
 [ -z "$(classify "$tmp/genuine.log")" ] ||
   fail "classification matches a genuine test failure — it must not"
+
+# (6) Functional (code#17018): the exit-127 branch labels only
+# when the recorded exit code is 127 AND a command-not-found line
+# is present AND no test-execution marker appears in the log.
+classify127() {
+  local log="$1"
+  grep -q '^\[fleet-command\] command exit code: 127$' "$log" || return 1
+  grep -m 1 -F -e 'command not found' "$log" >/dev/null || return 1
+  if grep -q -F \
+    -e 'test result:' \
+    -e '--- PASS' \
+    -e 'tests passed' \
+    -e 'Test Files' \
+    "$log"; then
+    return 1
+  fi
+  return 0
+}
+
+{
+  printf 'bash: nix: command not found\n'
+  printf '[fleet-command] command exit code: 127\n'
+} > "$tmp/notfound.log"
+classify127 "$tmp/notfound.log" ||
+  fail "exit-127 classification misses the plain command-not-found log"
+
+{
+  printf 'running 5 tests\n'
+  printf 'test result: ok. 5 passed; 0 failed\n'
+  printf 'bash: missingtool: command not found\n'
+  printf '[fleet-command] command exit code: 127\n'
+} > "$tmp/compound.log"
+classify127 "$tmp/compound.log" &&
+  fail "exit-127 classification labels a command that ran tests first — it must not"
+
+{
+  printf 'bash: nix: command not found\n'
+  printf '[fleet-command] command exit code: 126\n'
+} > "$tmp/exit126.log"
+classify127 "$tmp/exit126.log" &&
+  fail "exit-127 classification labels a non-127 exit — it must not"
+
+{
+  printf 'bash: line 1: /opt/tool: Permission denied\n'
+  printf '[fleet-command] command exit code: 127\n'
+} > "$tmp/no127line.log"
+classify127 "$tmp/no127line.log" &&
+  fail "exit-127 classification labels without a command-not-found line — it must not"
 
 echo "PASS: fleet-command action labels pre-test dispatch errors"
