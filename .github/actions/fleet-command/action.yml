@@ -116,7 +116,7 @@ runs:
     - name: Download previous Fleet output
       if: ${{ inputs.previous_run_id != '' }}
       continue-on-error: true
-      uses: actions/download-artifact@v4
+      uses: actions/download-artifact@v8
       with:
         name: fleet-output
         repository: ${{ inputs.previous_run_repo }}
@@ -309,7 +309,7 @@ runs:
 
     - name: Upload command log on failure or cancellation
       if: ${{ (failure() || cancelled()) && hashFiles('.fleet/fleet-command.log') != '' }}
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: fleet-command-log
         path: .fleet/fleet-command.log
@@ -318,7 +318,7 @@ runs:
 
     - name: Upload reusable Fleet output
       if: ${{ always() && hashFiles('target/fleet-output/**') != '' }}
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: fleet-output
         path: target/fleet-output/

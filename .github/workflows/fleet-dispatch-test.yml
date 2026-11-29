@@ -208,7 +208,7 @@ jobs:
 
       - name: Upload job output artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: dispatch-job-${{ inputs.job_id }}
           path: job-output.log

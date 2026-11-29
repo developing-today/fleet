@@ -155,7 +155,7 @@ jobs:
             NIX_CACHE_SIGNING_KEY_FILE=/home/vscode/.nix-cache-signing-key \
             bash -lc 'cd "$GITHUB_WORKSPACE" && bash containers/fleet-build/export.sh containers/fleet-build/warm-manifest.txt "$GITHUB_WORKSPACE" "${{ matrix.repo }}"'
       - name: Upload nar cache for build
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nar-${{ matrix.repo }}
           path: nar-cache
@@ -177,7 +177,7 @@ jobs:
         with:
           submodules: false
       - name: Download per-repo nar caches
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: nar-*
           path: restored

@@ -174,7 +174,7 @@ runs:
 
     - name: Upload session outbox as a workflow artifact
       if: always()
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: fleet-exec-out-${{ inputs.handle }}
         path: ${{ runner.temp }}/fleet-exec-out
