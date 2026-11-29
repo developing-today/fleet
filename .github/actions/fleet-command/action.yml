@@ -90,15 +90,25 @@ runs:
         set -euo pipefail
         bash "$GITHUB_WORKSPACE/.github/scripts/normalize-fleet-command-ref.sh" "$TARGET_REF" >> "$GITHUB_OUTPUT"
 
+    # Scripted checkout, not actions/checkout (code#16766): the
+    # action's fetch failed intermittently for branch refs from
+    # 2026-11-29 ~10:40Z with git's stderr never reaching the log, so
+    # runs whose command never executed looked like test failures.
+    # The script fetches in the open — stderr captured per attempt,
+    # retried with backoff, printed into this step's log on failure —
+    # and hands the captured output to the report step below.
     - name: Check out target repository
       id: target-checkout
       continue-on-error: true
-      uses: actions/checkout@v7
-      with:
-        repository: ${{ inputs.repo }}
-        ref: ${{ steps.target-ref.outputs.ref }}
-        token: ${{ inputs.checkout_token }}
-        path: target
+      shell: bash
+      env:
+        TARGET_REPO: ${{ inputs.repo }}
+        TARGET_REF: ${{ steps.target-ref.outputs.ref }}
+        TARGET_DIR: target
+        CHECKOUT_TOKEN: ${{ inputs.checkout_token }}
+      run: |
+        set -euo pipefail
+        bash "$GITHUB_WORKSPACE/.github/scripts/fleet-target-checkout.sh"
 
     - name: Report target checkout failure
       if: ${{ steps.target-checkout.outcome == 'failure' }}
@@ -106,11 +116,19 @@ runs:
       env:
         TARGET_REPO: ${{ inputs.repo }}
         TARGET_REF: ${{ steps.target-ref.outputs.ref }}
+        CHECKOUT_ERROR_LOG: ${{ steps.target-checkout.outputs.error_log }}
       run: |
         set -euo pipefail
         message="Fleet target checkout failed before command execution (repo=$TARGET_REPO ref=${TARGET_REF:-<default>}); inspect the preceding Check out target repository step. The target command did not run."
-        echo "::error::$message"
-        printf '## Fleet target checkout failed\n\n%s\n\n**Target command was not run.**\n' "$message" >> "$GITHUB_STEP_SUMMARY"
+        echo "::error title=Fleet target checkout failed (target command did not run)::$message"
+        {
+          printf '## Fleet target checkout failed\n\n%s\n\n**Target command was not run.**\n' "$message"
+          if [ -n "$CHECKOUT_ERROR_LOG" ] && [ -f "$CHECKOUT_ERROR_LOG" ]; then
+            printf '\n### Captured git fetch output\n\n```\n'
+            cat "$CHECKOUT_ERROR_LOG"
+            printf '```\n'
+          fi
+        } >> "$GITHUB_STEP_SUMMARY"
         exit 1
 
     - name: Download previous Fleet output

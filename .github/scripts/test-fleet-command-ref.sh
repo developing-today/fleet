@@ -33,8 +33,10 @@ fi
 
 grep -Fq 'bash "$GITHUB_WORKSPACE/.github/scripts/normalize-fleet-command-ref.sh" "$TARGET_REF" >> "$GITHUB_OUTPUT"' "$action" ||
   fail "fleet-command action does not use the tested ref normalizer"
-grep -Fq 'ref: ${{ steps.target-ref.outputs.ref }}' "$action" ||
+grep -Fq 'TARGET_REF: ${{ steps.target-ref.outputs.ref }}' "$action" ||
   fail "target checkout does not consume the normalized ref"
+grep -Fq 'bash "$GITHUB_WORKSPACE/.github/scripts/fleet-target-checkout.sh"' "$action" ||
+  fail "target checkout does not use the tested scripted checkout (code#16766)"
 grep -Fq 'id: target-checkout' "$action" ||
   fail "target checkout step has no outcome id"
 grep -Fq 'name: Report target checkout failure' "$action" ||
