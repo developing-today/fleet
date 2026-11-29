@@ -40,6 +40,27 @@ name: sync-forks (push main out to every fork)
 # read-only by definition). A missing PAT is a configuration
 # error and fails the run immediately, before any fork is touched.
 #
+# Failure classification (2026-11-29, developing-today/code#16626):
+# the merge-upstream error is the SAME generic "There was a problem
+# updating the branch" for every refusal class, so the raw message
+# alone hid the fact that 65 of 66 failures in the 2026-11-28 run
+# were one shared cause. Every failed fork is therefore classified
+# via the compare API (fork main...upstream main) before it lands
+# on the failure list, and the list line carries the class and its
+# follow-up path:
+#   diverged       — fork-local commits AND upstream commits the
+#                    fork lacks: a true divergence. Follow-up:
+#                    manual merge PR resolving fork-local deltas
+#                    against upstream.
+#   workflow-delta — the upstream delta the sync must apply
+#                    touches .github/workflows/, which a classic
+#                    PAT merge-upstream refuses by design.
+#                    Follow-up: the App-driven daily pull
+#                    (sync-upstream.yml) converges it, or extend
+#                    the App/ruleset bypass to that fork.
+#   unclassified   — anything else, including a failed compare.
+#                    Follow-up: human/agent pass on the raw error.
+#
 # This file only ever acts in dezren39/fleet itself (the job-level
 # guard below): the forks receive this file through their sync,
 # and it must be inert there.
@@ -88,6 +109,31 @@ jobs:
 
           echo "Syncing ${#forks[@]} forks from $UPSTREAM@$BRANCH (skipped archived: $(wc -l < "$skipped"))"
 
+          # Classify a failed fork via the compare API (fork main
+          # vs upstream main): the merge-upstream error message is
+          # generic across refusal classes, so the class — and the
+          # follow-up path it implies — is derived from what
+          # actually stands between the two mains. Prints
+          # "<class> — follow-up: <path>". See the header comment.
+          classify_fork() {
+            local fork="$1" cmp status ahead behind wf
+            if ! cmp=$(gh api "repos/$fork/compare/$BRANCH...${UPSTREAM%%/*}:$BRANCH" 2>/dev/null); then
+              echo "unclassified — follow-up: human/agent pass on the raw error (compare API failed)"
+              return
+            fi
+            status=$(printf '%s' "$cmp" | jq -r '.status // "unknown"')
+            ahead=$(printf '%s' "$cmp" | jq -r '.ahead_by // 0')
+            behind=$(printf '%s' "$cmp" | jq -r '.behind_by // 0')
+            wf=$(printf '%s' "$cmp" | jq -r '[.files[]?.filename | select(startswith(".github/workflows/"))] | length')
+            if [ "$status" = "diverged" ]; then
+              echo "diverged — fork carries $behind local commit(s) and lacks $ahead upstream commit(s); follow-up: manual merge PR resolving fork-local deltas against upstream"
+            elif [ "$wf" -gt 0 ]; then
+              echo "workflow-delta — upstream delta touches .github/workflows/ ($wf file(s)), which a classic PAT merge-upstream refuses; follow-up: App-driven daily pull (sync-upstream.yml) converges it, or extend the App/ruleset bypass to this fork"
+            else
+              echo "unclassified — compare status=$status ahead=$ahead behind=$behind, no workflow files in the upstream delta; follow-up: human/agent pass on the raw error"
+            fi
+          }
+
           for fork in "${forks[@]}"; do
             if out=$(gh api -X POST "repos/$fork/merge-upstream" -f branch="$BRANCH" 2>&1); then
               mtype=$(printf '%s' "$out" | jq -r '.merge_type // "unknown"' 2>/dev/null || echo unknown)
@@ -101,8 +147,9 @@ jobs:
             else
               msg=$(printf '%s' "$out" | jq -r '.message // empty' 2>/dev/null || true)
               [ -n "$msg" ] || msg=$(printf '%s' "$out" | head -c 300)
-              echo "$fork — $msg" >> "$failed"
-              echo "FAILED   $fork — $msg"
+              cls=$(classify_fork "$fork")
+              echo "$fork — $msg — class: $cls" >> "$failed"
+              echo "FAILED   $fork — $msg — class: $cls"
             fi
           done
 
@@ -141,10 +188,18 @@ jobs:
           {
             echo "The sync-forks workflow in dezren39/fleet pushed \`$BRANCH\`"
             echo "(commit $GITHUB_SHA) out to every fork. The forks below could"
-            echo "not be synced and need a human/agent pass — most likely a"
-            echo "merge conflict with fork-local deltas, or a ruleset that"
-            echo "refuses a PAT sync (the App-driven daily pull in"
-            echo "sync-upstream.yml remains their backstop)."
+            echo "not be synced. The merge-upstream error is generic, so each"
+            echo "line also carries the fork's failure class, derived from the"
+            echo "compare API (fork main vs upstream main), and the follow-up"
+            echo "path for that class:"
+            echo ""
+            echo "- \`diverged\` — true divergence; needs a manual merge PR."
+            echo "- \`workflow-delta\` — the delta touches .github/workflows/,"
+            echo "  which a classic PAT merge-upstream refuses; the App-driven"
+            echo "  daily pull (sync-upstream.yml) is the backstop, or extend"
+            echo "  the App/ruleset bypass to the fork."
+            echo "- \`unclassified\` — anything else; human/agent pass on the"
+            echo "  raw error."
             echo ""
             sed 's/^/- /' "$failed"
             echo ""
