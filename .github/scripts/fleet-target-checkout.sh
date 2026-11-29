@@ -46,7 +46,10 @@ token="${CHECKOUT_TOKEN:-}"
 attempts="${FLEET_CHECKOUT_ATTEMPTS:-4}"
 delay="${FLEET_CHECKOUT_DELAY:-5}"
 
-fail() { echo "::error::$1" >&2; exit "${2:-1}"; }
+fail() {
+  echo "::error::$1" >&2
+  exit "${2:-1}"
+}
 
 [ -n "$repo" ] || fail "TARGET_REPO is required" 2
 [[ "$repo" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || fail "TARGET_REPO must be owner/repository (got '$repo')" 2
@@ -55,15 +58,15 @@ fail() { echo "::error::$1" >&2; exit "${2:-1}"; }
 # The target directory is removed and recreated; refuse anything that
 # could escape the workspace.
 case "$target_dir" in
-  ""|"."|"/"|*".."*) fail "TARGET_DIR must be a plain relative directory (got '$target_dir')" 2 ;;
+"" | "." | "/" | *".."*) fail "TARGET_DIR must be a plain relative directory (got '$target_dir')" 2 ;;
 esac
 
 remote_url="${FLEET_CHECKOUT_REMOTE_URL:-https://github.com/${repo}.git}"
 
 error_log="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/fleet-target-checkout-error.log"
-: > "$error_log"
+: >"$error_log"
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
-  printf 'error_log=%s\n' "$error_log" >> "$GITHUB_OUTPUT"
+  printf 'error_log=%s\n' "$error_log" >>"$GITHUB_OUTPUT"
 fi
 
 if [ -n "$token" ]; then
@@ -118,15 +121,15 @@ for src in "${candidates[@]}"; do
     fetch_tries=$((fetch_tries + 1))
     {
       echo "--- fetch attempt $attempt/$attempts: git fetch --depth=1 origin $src"
-    } >> "$error_log"
+    } >>"$error_log"
     if git "${git_auth[@]}" -C "$target_dir" -c protocol.version=2 \
-        fetch --no-tags --no-recurse-submodules --depth=1 origin "$src" >> "$error_log" 2>&1; then
+      fetch --no-tags --no-recurse-submodules --depth=1 origin "$src" >>"$error_log" 2>&1; then
       fetched="$src"
       break
     fi
     if grep -q "couldn't find remote ref" "$error_log"; then
       # Not transient for this candidate; try the next ref shape.
-      echo "fetch source $src does not exist on the remote; trying the next candidate" >> "$error_log"
+      echo "fetch source $src does not exist on the remote; trying the next candidate" >>"$error_log"
       break
     fi
     if [ "$attempt" -lt "$attempts" ]; then

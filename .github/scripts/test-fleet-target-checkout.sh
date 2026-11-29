@@ -27,11 +27,11 @@ seed="$work/seed"
 git init -q -b main "$seed"
 git -C "$seed" config user.email test@example.invalid
 git -C "$seed" config user.name "Checkout Test"
-echo "hello from main" > "$seed/file.txt"
+echo "hello from main" >"$seed/file.txt"
 git -C "$seed" add file.txt
 git -C "$seed" commit -qm "main commit"
 git -C "$seed" checkout -qb feature/example
-echo "hello from feature" > "$seed/file.txt"
+echo "hello from feature" >"$seed/file.txt"
 git -C "$seed" commit -qam "feature commit"
 feature_sha="$(git -C "$seed" rev-parse HEAD)"
 git -C "$seed" checkout -q main
@@ -48,16 +48,16 @@ run_checkout() {
   (
     cd "$work/$case_name"
     TARGET_REPO="fleet-test/checkout" \
-    TARGET_REF="$ref" \
-    TARGET_DIR="target" \
-    CHECKOUT_TOKEN="" \
-    FLEET_CHECKOUT_REMOTE_URL="$remote" \
+      TARGET_REF="$ref" \
+      TARGET_DIR="target" \
+      CHECKOUT_TOKEN="" \
+      FLEET_CHECKOUT_REMOTE_URL="$remote" \
       bash "$checkout"
   )
 }
 
 # Branch ref: content and HEAD match the branch tip.
-run_checkout "feature/example" branch > "$work/branch.out" 2>&1 ||
+run_checkout "feature/example" branch >"$work/branch.out" 2>&1 ||
   fail "branch checkout failed: $(cat "$work/branch.out")"
 [ "$(cat "$work/branch/target/file.txt")" = "hello from feature" ] ||
   fail "branch checkout produced wrong content"
@@ -65,26 +65,26 @@ run_checkout "feature/example" branch > "$work/branch.out" 2>&1 ||
   fail "branch checkout produced wrong HEAD"
 
 # Tag ref.
-run_checkout "release-1.2" tag > "$work/tag.out" 2>&1 ||
+run_checkout "release-1.2" tag >"$work/tag.out" 2>&1 ||
   fail "tag checkout failed: $(cat "$work/tag.out")"
 [ "$(git -C "$work/tag/target" rev-parse HEAD)" = "$main_sha" ] ||
   fail "tag checkout produced wrong HEAD"
 
 # Raw SHA.
-run_checkout "$feature_sha" sha > "$work/sha.out" 2>&1 ||
+run_checkout "$feature_sha" sha >"$work/sha.out" 2>&1 ||
   fail "SHA checkout failed: $(cat "$work/sha.out")"
 [ "$(git -C "$work/sha/target" rev-parse HEAD)" = "$feature_sha" ] ||
   fail "SHA checkout produced wrong HEAD"
 
 # Blank ref: the remote's default branch (main).
-run_checkout "" default > "$work/default.out" 2>&1 ||
+run_checkout "" default >"$work/default.out" 2>&1 ||
   fail "default checkout failed: $(cat "$work/default.out")"
 [ "$(git -C "$work/default/target" rev-parse HEAD)" = "$main_sha" ] ||
   fail "default checkout produced wrong HEAD"
 
 # Missing ref: the fetch fails AND git's own error text is surfaced in
 # the step output (the code#16766 diagnosability requirement).
-if run_checkout "no/such-branch" missing > "$work/missing.out" 2>&1; then
+if run_checkout "no/such-branch" missing >"$work/missing.out" 2>&1; then
   fail "checkout of a missing ref succeeded"
 fi
 grep -q "couldn't find remote ref" "$work/missing.out" ||
@@ -94,11 +94,11 @@ grep -q "Fleet target checkout fetch failed" "$work/missing.out" ||
 
 # Contract violations are refused before anything is fetched.
 if TARGET_REPO="not-a-repo" TARGET_REF="" TARGET_DIR="target" CHECKOUT_TOKEN="" \
-    FLEET_CHECKOUT_REMOTE_URL="$remote" bash "$checkout" > "$work/bad.out" 2>&1; then
+  FLEET_CHECKOUT_REMOTE_URL="$remote" bash "$checkout" >"$work/bad.out" 2>&1; then
   fail "checkout accepted a malformed TARGET_REPO"
 fi
 if TARGET_REPO="fleet-test/checkout" TARGET_REF="" TARGET_DIR="../escape" CHECKOUT_TOKEN="" \
-    FLEET_CHECKOUT_REMOTE_URL="$remote" bash "$checkout" > "$work/escape.out" 2>&1; then
+  FLEET_CHECKOUT_REMOTE_URL="$remote" bash "$checkout" >"$work/escape.out" 2>&1; then
   fail "checkout accepted a TARGET_DIR escaping the workspace"
 fi
 
