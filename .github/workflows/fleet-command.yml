@@ -208,7 +208,7 @@ jobs:
       options: --user root
     steps:
       - name: Check out the Fleet runner repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Execute target command
         uses: ./.github/actions/fleet-command
         with:
@@ -238,7 +238,7 @@ jobs:
     timeout-minutes: ${{ fromJSON(needs.normalize.outputs.timeout_minutes) }}
     steps:
       - name: Check out the Fleet runner repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Execute target command
         uses: ./.github/actions/fleet-command
         with:

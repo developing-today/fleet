@@ -69,7 +69,7 @@ jobs:
           private-key: ${{ secrets.FLEET_APP_PRIVATE_KEY }}
 
       - name: Check out this fork's main (as the app)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           token: ${{ steps.app-token.outputs.token }}
           fetch-depth: 0

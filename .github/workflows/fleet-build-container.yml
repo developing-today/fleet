@@ -44,7 +44,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
@@ -85,7 +85,7 @@ jobs:
     # continue-on-error below; this job itself never fails on them
     # because the only fallible step carries that flag.
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: false
       - name: Init this repo's submodule (never hatch-personal — it is private)
@@ -112,7 +112,7 @@ jobs:
           fi
       - name: Restore nar cache
         id: nar
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: nar-cache
           key: ${{ steps.key.outputs.nar-key }}
@@ -182,7 +182,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: false
       # The closures arrive as run artifacts, NOT via actions/cache:
@@ -277,7 +277,7 @@ jobs:
       # that was never warmed. The pin's lock is the nar-cache key
       # basis, so the pinned rev is the one whose shell is guaranteed
       # to be in the image's store.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: false
       - name: Resolve the committed code submodule pin
@@ -291,7 +291,7 @@ jobs:
           if [ -z "$pin" ]; then echo "ERROR: no code submodule pin at HEAD" >&2; exit 1; fi
           echo "code submodule pin: $pin"
           echo "pin=$pin" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: developing-today/code
           ref: ${{ steps.code-pin.outputs.pin }}

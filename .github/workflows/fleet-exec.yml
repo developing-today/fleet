@@ -84,7 +84,7 @@ jobs:
     timeout-minutes: 150
     steps:
       - name: Checkout this repo (for the local composite action)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           sparse-checkout: .github/actions/fleet-exec-session
           path: .fleet-self
