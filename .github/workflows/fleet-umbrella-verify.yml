@@ -43,7 +43,7 @@ defaults:
 jobs:
   plan:
     name: plan
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
       jobs: ${{ steps.pins.outputs.jobs }}
@@ -105,7 +105,7 @@ jobs:
 
   smoke:
     name: smoke fleet-build:full
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - name: Pull the published image

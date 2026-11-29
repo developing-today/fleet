@@ -41,7 +41,7 @@ permissions:
 
 jobs:
   build-base:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -68,7 +68,7 @@ jobs:
 
   warm-export:
     needs: build-base
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -179,7 +179,7 @@ jobs:
     # REQUIRED repo's nar cache is missing or empty. A cancelled run
     # still blocks the publish.
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -238,7 +238,7 @@ jobs:
     # legs upstream of it — and never against a stale image after a
     # build-full failure.
     if: ${{ !cancelled() && needs.build-full.result == 'success' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     container:
       image: ghcr.io/dezren39/fleet-build:full

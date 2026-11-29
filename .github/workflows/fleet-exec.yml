@@ -70,7 +70,7 @@ permissions:
 jobs:
   session:
     name: exec session
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     # The published fleet build image: pinned toolchain and baked cache
     # configuration, the same image fleet-run legs use.
     container:

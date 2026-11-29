@@ -77,7 +77,7 @@ jobs:
   sync:
     name: push main to all forks
     if: github.repository == 'dezren39/fleet'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 120
     steps:
       - name: Sync every fork from dezren39/fleet@main

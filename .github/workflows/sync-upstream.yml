@@ -59,7 +59,7 @@ jobs:
   sync:
     name: pull upstream main
     if: github.repository == 'developing-today/fleet' || github.repository == 'developing-today-forks/fleet'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Mint the developing.today app token
         id: app-token

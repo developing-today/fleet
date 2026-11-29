@@ -59,7 +59,7 @@ concurrency:
 
 jobs:
   check:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     outputs:
       aligned: ${{ steps.cmp.outputs.aligned }}
@@ -93,7 +93,7 @@ jobs:
   warm-export:
     needs: check
     if: needs.check.outputs.aligned != 'true' || inputs.force == true
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -164,7 +164,7 @@ jobs:
 
   build:
     needs: [check, warm-export]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     # packages: write is for the GITHUB_TOKEN layer-cache login below
     # (#88) — the same grant the plain pipeline runs under. The org PAT
@@ -286,7 +286,7 @@ jobs:
 
   commit-pins:
     needs: [check, build]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: write
@@ -319,7 +319,7 @@ jobs:
   report:
     needs: [check, warm-export, build, commit-pins]
     if: always() && (needs.check.outputs.aligned != 'true' || inputs.force == true)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       issues: write
