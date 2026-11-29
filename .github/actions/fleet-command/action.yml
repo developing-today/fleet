@@ -190,6 +190,16 @@ runs:
           echo "::warning::fleet-executor-prep.sh not found in the runner repo checkout; continuing with the image's baked environment"
         fi
 
+    # The macOS image carries no nix (code#17018): a dispatched
+    # `nix ...` command died with exit 127 before anything ran.
+    # Provision nix with the same installer action (and pin) the
+    # darwin-nix CI workflows use. Linux jobs run in the Fleet
+    # build image, which already carries nix, so this is
+    # macOS-only.
+    - name: Install Nix on macOS
+      if: ${{ inputs.platform == 'macos' }}
+      uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+
     # A restored node_modules can be torn (code#16819) and the
     # command's own install step will trust it instead of repairing
     # it; verify the restore structurally and discard it if any
@@ -253,7 +263,14 @@ runs:
           echo "Fleet dispatch: ${FLEET_DISPATCH_ID:-manual}"
           echo "Target HEAD: $(git rev-parse HEAD)"
         } >> "$command_log"
-        bash -euo pipefail -c "$FLEET_RUN_COMMAND" 2>&1 | tee -a "$command_log"
+        command_status=0
+        bash -euo pipefail -c "$FLEET_RUN_COMMAND" 2>&1 | tee -a "$command_log" || command_status=$?
+        # Record the exit code in the preserved log (code#17018):
+        # the dispatch-error classifier below keys the exit-127 /
+        # command-not-found class off this marker, because this
+        # step's own exit status is not visible to later steps.
+        echo "[fleet-command] command exit code: $command_status" >> "$command_log"
+        exit "$command_status"
 
     # Label the failed-dispatch class where checkout succeeded and
     # the command started but died before any test executed
@@ -265,6 +282,15 @@ runs:
     # error. The generic "0 tests ran" case is deliberately NOT
     # labelled here — it also matches legitimate zero-match
     # dispatches and needs a maintainer call (code#16956).
+    #
+    # Second class (code#17018): exit 127 — the shell could not
+    # execute the command at all (command not found / not
+    # executable), e.g. `nix` on the macOS image before the action
+    # provisioned it. The match requires all three of: the exit
+    # code marker the Run command step records, a command-not-found
+    # line, and NO test-execution marker anywhere in the log — so a
+    # compound command that ran tests and only then hit a missing
+    # binary is never mislabelled.
     - name: Report dispatch error
       if: ${{ failure() }}
       shell: bash
@@ -281,11 +307,25 @@ runs:
           -e 'the manifest-path must be a path to a Cargo.toml file' \
           -e 'could not find specification' \
           "$command_log" || true)"
-        [ -n "$matched" ] || exit 0
+        class="cargo manifest resolution"
+        if [ -z "$matched" ]; then
+          grep -q '^\[fleet-command\] command exit code: 127$' "$command_log" || exit 0
+          matched="$(grep -m 1 -F -e 'command not found' "$command_log" || true)"
+          [ -n "$matched" ] || exit 0
+          if grep -q -F \
+            -e 'test result:' \
+            -e '--- PASS' \
+            -e 'tests passed' \
+            -e 'Test Files' \
+            "$command_log"; then
+            exit 0
+          fi
+          class="command not found (exit 127)"
+        fi
         matched="${matched//$'\r'/}"
         echo "::error title=Fleet dispatch error (no tests executed)::The target command failed before any test executed: ${matched//%/%25}"
         {
-          printf '## Fleet dispatch error\n\nThe target command failed before any test executed (cargo manifest resolution), so this run is a **dispatch error, not a test verdict**.\n\nTarget command:\n\n```\n%s\n```\n\nMatched log line:\n\n```\n%s\n```\n' "$TARGET_COMMAND" "$matched"
+          printf '## Fleet dispatch error\n\nThe target command failed before any test executed (%s), so this run is a **dispatch error, not a test verdict**.\n\nTarget command:\n\n```\n%s\n```\n\nMatched log line:\n\n```\n%s\n```\n' "$class" "$TARGET_COMMAND" "$matched"
         } >> "$GITHUB_STEP_SUMMARY"
 
     # Runs only when the job was cancelled while the command was
