@@ -142,93 +142,20 @@ runs:
         github-token: ${{ inputs.artifact_token }}
         path: .fleet/previous-output
 
+    # The key/restore computation lives in a script with its own
+    # tests (code#16819): the key names a dependency set, never a
+    # checkout ref, and the hash covers bun.lock/bun.lockb.
     - name: Prepare shared Rust and Go cache
       id: cache-settings
       shell: bash
       env:
-        TARGET_REF: ${{ inputs.ref }}
+        TARGET_DIR: target
         CACHE_PREFIX: ${{ inputs.cache_key }}
         EXTRA_CACHE_PATHS: ${{ inputs.cache_path }}
         EXTRA_RESTORE_KEYS: ${{ inputs.cache_restore_keys }}
       run: |
         set -euo pipefail
-        cache_root="$GITHUB_WORKSPACE/.fleet/cache"
-        cargo_home="$cache_root/cargo"
-        cargo_target="$cache_root/cargo-target"
-        rustup_home="$cache_root/rustup"
-        go_path="$cache_root/go"
-        go_modcache="$go_path/pkg/mod"
-        go_cache="$go_path/build"
-        {
-          printf 'CARGO_HOME=%s\n' "$cargo_home"
-          printf 'CARGO_TARGET_DIR=%s\n' "$cargo_target"
-          printf 'RUSTUP_HOME=%s\n' "$rustup_home"
-          printf 'GOPATH=%s\n' "$go_path"
-          printf 'GOMODCACHE=%s\n' "$go_modcache"
-          printf 'GOCACHE=%s\n' "$go_cache"
-        } >> "$GITHUB_ENV"
-        mkdir -p "$cargo_home" "$cargo_target" "$rustup_home" "$go_modcache" "$go_cache"
-
-        target_ref="$TARGET_REF"
-        if [ -z "$target_ref" ]; then
-          target_ref="$(git -C target branch --show-current)"
-        fi
-        if [ -z "$target_ref" ]; then
-          target_ref="$(git -C target rev-parse --short HEAD)"
-        fi
-        target_ref="$(printf '%s' "$target_ref" | tr -c 'A-Za-z0-9._-' '-')"
-        dependency_hash="$(
-        python3 -c '
-        import hashlib
-        import pathlib
-        import subprocess
-
-        root = pathlib.Path("target")
-        manifest_names = {
-            "Cargo.lock", "go.mod", "go.sum", "go.work", "flake.lock",
-            "rust-toolchain", "rust-toolchain.toml", "package-lock.json",
-            "pnpm-lock.yaml", "yarn.lock", "uv.lock", "poetry.lock",
-            "requirements.txt", "Pipfile.lock",
-        }
-        digest = hashlib.sha256()
-        for path in sorted(p for p in root.rglob("*") if p.is_file() and p.name in manifest_names):
-            digest.update(path.relative_to(root).as_posix().encode())
-            digest.update(b"|")
-            digest.update(path.read_bytes())
-            digest.update(b"|")
-        for command in (("rustc", "--version"), ("go", "version"), ("nix", "--version")):
-            try:
-                version = subprocess.check_output(command, stderr=subprocess.STDOUT, text=True, timeout=5).strip()
-            except (OSError, subprocess.SubprocessError):
-                version = "unavailable"
-            digest.update(" ".join(command).encode())
-            digest.update(b"|")
-            digest.update(version.encode())
-            digest.update(b"|")
-        print(digest.hexdigest()[:20])
-        '
-        )"
-        cache_key="${CACHE_PREFIX}-${RUNNER_OS}-${dependency_hash}-${target_ref}"
-        cache_paths="$(printf '%s\n' \
-          ".fleet/cache/cargo" \
-          ".fleet/cache/cargo-target" \
-          ".fleet/cache/rustup" \
-          ".fleet/cache/bun" \
-          ".fleet/cache/go/pkg/mod" \
-          ".fleet/cache/go/build")"
-        if [ -n "$EXTRA_CACHE_PATHS" ]; then
-          cache_paths="${cache_paths}"$'\n'"${EXTRA_CACHE_PATHS}"
-        fi
-        restore_keys="$EXTRA_RESTORE_KEYS"
-        if [ -n "$restore_keys" ]; then
-          restore_keys="${restore_keys}"$'\n'
-        fi
-        restore_keys="${restore_keys}${CACHE_PREFIX}-${RUNNER_OS}-${dependency_hash}-"$'\n'"${CACHE_PREFIX}-${RUNNER_OS}-"
-        {
-          printf 'key=%s\n' "$cache_key"
-          printf 'paths<<FLEET_CACHE_PATHS\n%s\nFLEET_CACHE_PATHS\n' "$cache_paths"
-          printf 'restore_keys<<FLEET_CACHE_KEYS\n%s\nFLEET_CACHE_KEYS\n' "$restore_keys"
-        } >> "$GITHUB_OUTPUT"
+        bash "$GITHUB_WORKSPACE/.github/scripts/fleet-cache-settings.sh"
 
     - name: Restore language and build caches
       uses: actions/cache@v6
@@ -261,6 +188,22 @@ runs:
           bash "$prep"
         else
           echo "::warning::fleet-executor-prep.sh not found in the runner repo checkout; continuing with the image's baked environment"
+        fi
+
+    # A restored node_modules can be torn (code#16819) and the
+    # command's own install step will trust it instead of repairing
+    # it; verify the restore structurally and discard it if any
+    # package is incomplete, so the install runs clean.
+    - name: Verify restored JavaScript dependencies
+      shell: bash
+      run: |
+        set -euo pipefail
+        export FLEET_TARGET_DIR="$GITHUB_WORKSPACE/target"
+        sentinel="$GITHUB_WORKSPACE/.github/scripts/fleet-deps-sentinel.sh"
+        if [ -f "$sentinel" ]; then
+          bash "$sentinel"
+        else
+          echo "::warning::fleet-deps-sentinel.sh not found in the runner repo checkout; restored node_modules is unverified"
         fi
 
     - name: Run command
