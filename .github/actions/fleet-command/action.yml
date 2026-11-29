@@ -255,6 +255,39 @@ runs:
         } >> "$command_log"
         bash -euo pipefail -c "$FLEET_RUN_COMMAND" 2>&1 | tee -a "$command_log"
 
+    # Label the failed-dispatch class where checkout succeeded and
+    # the command started but died before any test executed
+    # (code#16956): cargo's manifest-resolution errors exit 101
+    # before compilation, so they can never be a test verdict, yet
+    # the run otherwise concludes FAILURE indistinguishably from
+    # one. This mirrors the checkout-failure labelling above: the
+    # job still fails, but the failure is labelled a dispatch
+    # error. The generic "0 tests ran" case is deliberately NOT
+    # labelled here — it also matches legitimate zero-match
+    # dispatches and needs a maintainer call (code#16956).
+    - name: Report dispatch error
+      if: ${{ failure() }}
+      shell: bash
+      env:
+        TARGET_COMMAND: ${{ inputs.command }}
+      run: |
+        set -euo pipefail
+        command_log="$GITHUB_WORKSPACE/.fleet/fleet-command.log"
+        [ -f "$command_log" ] || exit 0
+        matched="$(grep -m 1 -F \
+          -e 'did not match any packages' \
+          -e 'cannot specify features for packages outside of workspace' \
+          -e 'failed to load manifest for workspace member' \
+          -e 'the manifest-path must be a path to a Cargo.toml file' \
+          -e 'could not find specification' \
+          "$command_log" || true)"
+        [ -n "$matched" ] || exit 0
+        matched="${matched//$'\r'/}"
+        echo "::error title=Fleet dispatch error (no tests executed)::The target command failed before any test executed: ${matched//%/%25}"
+        {
+          printf '## Fleet dispatch error\n\nThe target command failed before any test executed (cargo manifest resolution), so this run is a **dispatch error, not a test verdict**.\n\nTarget command:\n\n```\n%s\n```\n\nMatched log line:\n\n```\n%s\n```\n' "$TARGET_COMMAND" "$matched"
+        } >> "$GITHUB_STEP_SUMMARY"
+
     # Runs only when the job was cancelled while the command was
     # still running: label the preserved log as partial, so a reader
     # is never presented with a truncated log as if it were complete
