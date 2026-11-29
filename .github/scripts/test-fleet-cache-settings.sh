@@ -70,11 +70,13 @@ key_b3="$(run_settings "$fixture_b")"
   fail "changing Cargo.lock did not change the key ($key_a)"
 
 # Restore keys: caller keys first (none here), then the legacy
-# per-ref prefix for this hash, then the bare OS prefix.
+# per-ref prefix for this hash. The bare OS prefix is NOT a
+# fallback (upstream dezren39/fleet 0a9136d, code#16819).
 grep -Fq "fleet-deps-v1-Linux-${key_a##*-}-" "$fixture_a.out" ||
   fail "restore keys lack the legacy per-ref prefix for the hash"
-grep -Fq "fleet-deps-v1-Linux-" "$fixture_a.out" ||
-  fail "restore keys lack the bare OS prefix"
+if grep -Fxq "fleet-deps-v1-Linux-" "$fixture_a.out"; then
+  fail "restore keys contain the dropped bare OS prefix"
+fi
 grep -Fq ".fleet/cache/bun" "$fixture_a.out" ||
   fail "cache paths lost the bun cache dir"
 grep -Fq "CARGO_HOME=$work/cache-root/cargo" "$fixture_a.env" ||
