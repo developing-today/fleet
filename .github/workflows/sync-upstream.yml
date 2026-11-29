@@ -63,7 +63,7 @@ jobs:
     steps:
       - name: Mint the developing.today app token
         id: app-token
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@v3
         with:
           app-id: 5454422
           private-key: ${{ secrets.FLEET_APP_PRIVATE_KEY }}

@@ -193,7 +193,7 @@ jobs:
             cp -a "restored/nar-$r/." containers/fleet-build/nar-cache/
           done
           echo "merged narinfo count: $(find containers/fleet-build/nar-cache -name '*.narinfo' | wc -l)"
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
       # Layer cache lives in the USER package (dezren39/fleet-build).
       # Authenticate with GITHUB_TOKEN, exactly as the plain pipeline
       # does: under the org PAT, blobs that already exist in the package
@@ -208,7 +208,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Build :base (load locally, do not push yet)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: containers/fleet-build
           file: containers/fleet-build/Containerfile
@@ -221,7 +221,7 @@ jobs:
           cache-from: type=registry,ref=ghcr.io/dezren39/fleet-build:buildcache-base
           cache-to: type=registry,ref=ghcr.io/dezren39/fleet-build:buildcache-base,mode=max
       - name: Build :full (load locally, do not push yet)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: containers/fleet-build
           file: containers/fleet-build/Containerfile
@@ -261,7 +261,7 @@ jobs:
           username: dezren39
           password: ${{ secrets.GHCR_ORG_PAT }}
       - name: Push :base to developing-today (gate passed)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: containers/fleet-build
           file: containers/fleet-build/Containerfile
@@ -273,7 +273,7 @@ jobs:
             ghcr.io/developing-today/fleet-build:sha-${{ github.sha }}
           cache-from: type=registry,ref=ghcr.io/dezren39/fleet-build:buildcache-base
       - name: Push :full to developing-today (gate passed)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: containers/fleet-build
           file: containers/fleet-build/Containerfile
