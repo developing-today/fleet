@@ -87,12 +87,12 @@ if ! run_install "$work/tiers" LAPTOP_TIERS="t1"; then
   fail "tiers run exited non-zero: $(cat "$work/tiers/err")"
 fi
 [ -x "$work/tiers/bin/fleet" ] || fail "tiers run did not install an executable fleet"
-[ "$("$work/tiers/bin/fleet" --version)" = "fleet 0.1.0-test" ] \
-  || fail "installed fleet does not run"
-grep -q "^$work/tiers/bin\$" "$work/tiers/github-path" \
-  || fail "tiers run did not append the bin directory to GITHUB_PATH"
-grep -q 'fleet-static-74eee89' "$work/tiers/out" \
-  || fail "tiers run did not report the pinned release tag"
+[ "$("$work/tiers/bin/fleet" --version)" = "fleet 0.1.0-test" ] ||
+  fail "installed fleet does not run"
+grep -q "^$work/tiers/bin\$" "$work/tiers/github-path" ||
+  fail "tiers run did not append the bin directory to GITHUB_PATH"
+grep -q 'fleet-static-74eee89' "$work/tiers/out" ||
+  fail "tiers run did not report the pinned release tag"
 
 # (3) FLEET_INSTALL_BINARY=1 alone also requests the install.
 if ! run_install "$work/opt-in" FLEET_INSTALL_BINARY="1"; then
@@ -107,8 +107,8 @@ printf 'corrupted' >>"$fixtures/fleet-x86_64-linux-musl"
 if run_install "$work/corrupt" LAPTOP_TIERS="t1"; then
   fail "corrupt download exited zero"
 fi
-grep -qi 'checksum mismatch' "$work/corrupt/err" \
-  || fail "corrupt failure does not name the checksum mismatch"
+grep -qi 'checksum mismatch' "$work/corrupt/err" ||
+  fail "corrupt failure does not name the checksum mismatch"
 [ ! -e "$work/corrupt/bin/fleet" ] || fail "corrupt run left a fleet binary installed"
 cp "$work/good-binary" "$fixtures/fleet-x86_64-linux-musl"
 
@@ -117,14 +117,14 @@ mkdir -p "$work/args"
 if (cd "$work/args" && env -i PATH="$PATH" bash "$install_script" bogus >out 2>err); then
   fail "argument run exited zero"
 fi
-grep -q 'takes no arguments' "$work/args/err" \
-  || fail "argument failure does not name the usage error"
+grep -q 'takes no arguments' "$work/args/err" ||
+  fail "argument failure does not name the usage error"
 
 # (6) The action wires the installer in before the command runs,
 # gated on the same laptop_tiers opt-in as tier provisioning.
-grep -q 'fleet-install-binary.sh' "$action" \
-  || fail "fleet-command action does not invoke fleet-install-binary.sh"
-grep -q "inputs.laptop_tiers != ''" "$action" \
-  || fail "fleet-command action does not gate steps on laptop_tiers"
+grep -q 'fleet-install-binary.sh' "$action" ||
+  fail "fleet-command action does not invoke fleet-install-binary.sh"
+grep -q "inputs.laptop_tiers != ''" "$action" ||
+  fail "fleet-command action does not gate steps on laptop_tiers"
 
 echo "fleet-install-binary: all cases passed"

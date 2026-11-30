@@ -42,7 +42,10 @@
 #                       (tests); default https://github.com/developing-today/code/releases/download
 set -euo pipefail
 
-fail() { echo "::error::$1" >&2; exit 1; }
+fail() {
+  echo "::error::$1" >&2
+  exit 1
+}
 
 [ $# -eq 0 ] || fail "fleet-install-binary takes no arguments (got $#); the install is requested via LAPTOP_TIERS or FLEET_INSTALL_BINARY"
 
@@ -56,8 +59,8 @@ base="${FLEET_DOWNLOAD_BASE:-https://github.com/developing-today/code/releases/d
 
 os="$(uname -s)"
 arch="$(uname -m)"
-[ "$os" = "Linux" ] && [ "$arch" = "x86_64" ] \
-  || fail "the pinned fleet release ($tag) ships only $asset; this job is $os/$arch, so no fleet binary can be installed here — dispatched fleet commands need a Linux x86_64 runner today"
+[ "$os" = "Linux" ] && [ "$arch" = "x86_64" ] ||
+  fail "the pinned fleet release ($tag) ships only $asset; this job is $os/$arch, so no fleet binary can be installed here — dispatched fleet commands need a Linux x86_64 runner today"
 
 bin_dir="${FLEET_BIN_DIR:-${GITHUB_WORKSPACE:-$PWD}/.fleet/bin}"
 mkdir -p "$bin_dir"
@@ -65,15 +68,15 @@ mkdir -p "$bin_dir"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-curl -fsSL -o "$tmp/$asset" "$base/$tag/$asset" \
-  || fail "downloading the pinned fleet binary failed: $base/$tag/$asset"
-curl -fsSL -o "$tmp/$asset.sha256" "$base/$tag/$asset.sha256" \
-  || fail "downloading the pinned fleet checksum failed: $base/$tag/$asset.sha256"
+curl -fsSL -o "$tmp/$asset" "$base/$tag/$asset" ||
+  fail "downloading the pinned fleet binary failed: $base/$tag/$asset"
+curl -fsSL -o "$tmp/$asset.sha256" "$base/$tag/$asset.sha256" ||
+  fail "downloading the pinned fleet checksum failed: $base/$tag/$asset.sha256"
 
 # The published .sha256 names the asset file; verify inside the
 # download directory so the recorded name resolves.
-(cd "$tmp" && sha256sum -c "$asset.sha256") \
-  || fail "checksum mismatch for $asset from release $tag; refusing to install an unverified fleet binary"
+(cd "$tmp" && sha256sum -c "$asset.sha256") ||
+  fail "checksum mismatch for $asset from release $tag; refusing to install an unverified fleet binary"
 
 install -m 0755 "$tmp/$asset" "$bin_dir/fleet"
 
