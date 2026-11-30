@@ -45,6 +45,14 @@ inputs:
   nix_cache_upload_url:
     required: false
     default: ""
+  laptop_tiers:
+    description: "Comma-separated laptop tiers to provision inside the job (dezren39/fleet#128); empty provisions nothing. Only t1 is provisioned today — t2/t3 are tracked on developing-today/code#16368 and fail loudly if named."
+    required: false
+    default: ""
+  commander_machine_bearer:
+    description: "The desktop-commander.machine-bearer value, supplied by the workflow from the DESKTOP_COMMANDER_MACHINE_BEARER Actions secret. Consumed only when laptop_tiers names t1; never a dispatch input."
+    required: false
+    default: ""
 runs:
   using: composite
   steps:
@@ -215,6 +223,24 @@ runs:
         else
           echo "::warning::fleet-deps-sentinel.sh not found in the runner repo checkout; restored node_modules is unverified"
         fi
+
+    # Provision laptop-tier credentials the dispatch opted into
+    # (dezren39/fleet#128): a dispatched job has no enrolled-seat
+    # secrets broker, so the tier credentials it names are
+    # materialized here, by secret name, before the command runs.
+    # The script fails loudly when a named tier cannot be
+    # provisioned (e.g. t1 without the DESKTOP_COMMANDER_MACHINE_
+    # BEARER Actions secret enrolled) instead of letting the
+    # command die later with an opaque "secret unresolved".
+    - name: Provision laptop tier credentials
+      if: ${{ inputs.laptop_tiers != '' }}
+      shell: bash
+      env:
+        LAPTOP_TIERS: ${{ inputs.laptop_tiers }}
+        COMMANDER_MACHINE_BEARER: ${{ inputs.commander_machine_bearer }}
+      run: |
+        set -euo pipefail
+        bash "$GITHUB_WORKSPACE/.github/scripts/fleet-tier-provision.sh"
 
     - name: Run command
       env:
