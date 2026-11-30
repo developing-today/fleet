@@ -95,11 +95,11 @@ classify() {
     "$1" || true
 }
 
-printf 'error: package ID specification %s did not match any packages\n' "'fleet-queue'" > "$tmp/root.log"
+printf 'error: package ID specification %s did not match any packages\n' "'fleet-queue'" >"$tmp/root.log"
 [ -n "$(classify "$tmp/root.log")" ] ||
   fail "classification misses the wrong-workspace-root signature"
 
-printf 'error: cannot specify features for packages outside of workspace\n' > "$tmp/features.log"
+printf 'error: cannot specify features for packages outside of workspace\n' >"$tmp/features.log"
 [ -n "$(classify "$tmp/features.log")" ] ||
   fail "classification misses the features-outside-workspace signature"
 
@@ -107,7 +107,7 @@ printf 'error: cannot specify features for packages outside of workspace\n' > "$
   printf 'running 106 tests\n'
   printf 'test ladder::tests::recently_handed_prefers_lowest_issue ... FAILED\n'
   printf 'test result: FAILED. 104 passed; 2 failed; 0 ignored\n'
-} > "$tmp/genuine.log"
+} >"$tmp/genuine.log"
 [ -z "$(classify "$tmp/genuine.log")" ] ||
   fail "classification matches a genuine test failure — it must not"
 
@@ -132,7 +132,7 @@ classify127() {
 {
   printf 'bash: nix: command not found\n'
   printf '[fleet-command] command exit code: 127\n'
-} > "$tmp/notfound.log"
+} >"$tmp/notfound.log"
 classify127 "$tmp/notfound.log" ||
   fail "exit-127 classification misses the plain command-not-found log"
 
@@ -141,21 +141,21 @@ classify127 "$tmp/notfound.log" ||
   printf 'test result: ok. 5 passed; 0 failed\n'
   printf 'bash: missingtool: command not found\n'
   printf '[fleet-command] command exit code: 127\n'
-} > "$tmp/compound.log"
+} >"$tmp/compound.log"
 classify127 "$tmp/compound.log" &&
   fail "exit-127 classification labels a command that ran tests first — it must not"
 
 {
   printf 'bash: nix: command not found\n'
   printf '[fleet-command] command exit code: 126\n'
-} > "$tmp/exit126.log"
+} >"$tmp/exit126.log"
 classify127 "$tmp/exit126.log" &&
   fail "exit-127 classification labels a non-127 exit — it must not"
 
 {
   printf 'bash: line 1: /opt/tool: Permission denied\n'
   printf '[fleet-command] command exit code: 127\n'
-} > "$tmp/no127line.log"
+} >"$tmp/no127line.log"
 classify127 "$tmp/no127line.log" &&
   fail "exit-127 classification labels without a command-not-found line — it must not"
 
