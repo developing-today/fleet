@@ -224,6 +224,23 @@ runs:
           echo "::warning::fleet-deps-sentinel.sh not found in the runner repo checkout; restored node_modules is unverified"
         fi
 
+    # Install the pinned fleet binary when the dispatch names
+    # laptop tiers (dezren39/fleet#144): the build image carries no
+    # `fleet` on PATH, so a dispatched command that itself calls
+    # `fleet …` — the T1 proof's `fleet commander health` is the
+    # first — died with exit 127 after provisioning succeeded. The
+    # installer fetches the same fleet-static release enrolled seats
+    # receive, verifies its published sha256, and puts it on PATH
+    # for the command step.
+    - name: Install pinned fleet binary
+      if: ${{ inputs.laptop_tiers != '' }}
+      shell: bash
+      env:
+        LAPTOP_TIERS: ${{ inputs.laptop_tiers }}
+      run: |
+        set -euo pipefail
+        bash "$GITHUB_WORKSPACE/.github/scripts/fleet-install-binary.sh"
+
     # Provision laptop-tier credentials the dispatch opted into
     # (dezren39/fleet#128): a dispatched job has no enrolled-seat
     # secrets broker, so the tier credentials it names are
