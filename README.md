@@ -55,3 +55,11 @@ fast version check.
   ends. This codespace is large; watch the 20 GB storage meter.
 - Secrets only via Codespaces secrets, never in the devcontainer config.
 - Not for daemons (idle-stop) or GPU work (none; that's Modal's job).
+
+## Documentation
+
+- [FLEET.md](FLEET.md) — canonical repo list and management tiers.
+- [docs/execution-surfaces.md](docs/execution-surfaces.md) — laptop vs GitHub Actions vs Codespaces.
+- [docs/placement.md](docs/placement.md) — placement policy and runner selection.
+- [docs/lane-operating-rules.md](docs/lane-operating-rules.md) — fresh-lane portability, fleet feedback loop, direct GitHub fallback, and parallel multi-blocker DAG rules.
+
