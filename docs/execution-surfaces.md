@@ -150,6 +150,42 @@ single-binary check). The agent runbook is
 `pkgs/fleet/doc/agents/remote-build-and-test.md` in
 `developing-today/code`.
 
+#### Laptop-tier provisioning inside a dispatched job (#128)
+
+A dispatched job has no enrolled-seat context — no secrets broker
+socket, no session broker, no token files — so the laptop route
+tiers cannot resolve their credentials by name the way a seat does
+(developing-today/code#15651). The `fleet-command` surface
+provisions the tiers a dispatch explicitly opts into, via the
+`laptop_tiers` input (comma-separated; blank provisions nothing):
+
+- **T1 (commander)** is provisioned today. The workflow resolves
+  the fleet secret `desktop-commander.machine-bearer` by name from
+  the repository's Actions secret `DESKTOP_COMMANDER_MACHINE_BEARER`
+  and the action's provisioning step
+  (`.github/scripts/fleet-tier-provision.sh`) materializes it
+  inside the job before the command runs: masked, written to
+  `.fleet/tiers/commander-machine-bearer` with mode 0600, and the
+  file's path — never the value — exported to the command step as
+  `FLEET_COMMANDER_BEARER_FILE`. The value is never a dispatch
+  input or a command argument (dispatch commands are visible in
+  run metadata; the code-side dispatch boundary refuses commands
+  embedding it, code#16161).
+- **Required setup:** enroll the existing
+  `desktop-commander.machine-bearer` value as the
+  `DESKTOP_COMMANDER_MACHINE_BEARER` Actions secret on each
+  workflow repository that should serve T1 dispatches (a hands
+  step; the value moves by name only). Requesting `t1` without the
+  secret enrolled fails the job at the provisioning step, naming
+  the missing enrollment, instead of failing inside the command
+  with an opaque "secret unresolved".
+- **T2/T3** are not provisioned yet (developing-today/code#16368);
+  naming them fails loudly at the provisioning step rather than
+  silently skipping a requested tier.
+
+The provisioning boundary is regression-covered by
+`.github/scripts/test-fleet-tier-provision.sh`.
+
 ### Explicit dispatch: `fleet dispatch-test`
 
 `fleet dispatch-test scan|submit|status` is the older explicit route

@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+# Coverage for fleet-tier-provision.sh (dezren39/fleet#128): the
+# provisioning boundary for laptop-tier credentials inside a
+# fleet-command job. Requesting a tier without its credential
+# enrolled fails loudly by name before the command runs; a
+# provisioned bearer is masked, written mode-0600, and never
+# printed; tiers this step does not provision fail rather than
+# silently skipping.
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
+provision="$here/fleet-tier-provision.sh"
+action="$here/../actions/fleet-command/action.yml"
+workflow="$here/../workflows/fleet-command.yml"
+
+fail() {
+  echo "FAIL: $*" >&2
+  exit 1
+}
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+dummy="dummy-bearer-value-for-tests-only"
+
+# run_provision <case-dir> [env assignments...] — runs the script
+# in a clean environment rooted at the case dir; echoes nothing,
+# leaves stdout/stderr in $case.out / $case.err and the exit code
+# in the function's return.
+run_provision() {
+  local case_dir="$1"
+  shift
+  mkdir -p "$case_dir"
+  : >"$case_dir/github-env"
+  (
+    cd "$case_dir"
+    env -i PATH="$PATH" GITHUB_WORKSPACE="$case_dir" \
+      GITHUB_ENV="$case_dir/github-env" FLEET_TIER_DIR="$case_dir/tiers" \
+      "$@" bash "$provision" >"$case_dir/out" 2>"$case_dir/err"
+  )
+}
+
+# (1) No tiers requested: a no-op even when a bearer value is in
+# the environment — nothing is written, nothing is exported.
+if ! run_provision "$work/no-tiers" COMMANDER_MACHINE_BEARER="$dummy"; then
+  fail "no-tiers run exited non-zero"
+fi
+[ ! -e "$work/no-tiers/tiers" ] || fail "no-tiers run created the tier directory"
+grep -q 'FLEET_COMMANDER_BEARER_FILE' "$work/no-tiers/github-env" \
+  && fail "no-tiers run exported FLEET_COMMANDER_BEARER_FILE"
+grep -q "$dummy" "$work/no-tiers/out" && fail "no-tiers run printed the bearer value"
+
+# (2) t1 without an enrolled bearer: hard failure naming the
+# missing Actions secret, and no credential file is left behind.
+if run_provision "$work/t1-missing" LAPTOP_TIERS="t1"; then
+  fail "t1 without a bearer exited zero"
+fi
+grep -q 'DESKTOP_COMMANDER_MACHINE_BEARER' "$work/t1-missing/err" \
+  || fail "t1-missing failure does not name the missing Actions secret"
+[ ! -e "$work/t1-missing/tiers/commander-machine-bearer" ] \
+  || fail "t1-missing run left a bearer file behind"
+
+# (3) t1 with a bearer: file written mode-0600 with the value, the
+# value is registered as a mask, the only line carrying the value
+# is the add-mask line, and the file path (never the value) is
+# exported for later steps.
+if ! run_provision "$work/t1-ok" LAPTOP_TIERS="t1" COMMANDER_MACHINE_BEARER="$dummy"; then
+  fail "t1 with a bearer exited non-zero: $(cat "$work/t1-ok/err")"
+fi
+bearer_file="$work/t1-ok/tiers/commander-machine-bearer"
+[ -f "$bearer_file" ] || fail "t1 run did not write the bearer file"
+[ "$(cat "$bearer_file")" = "$dummy" ] || fail "bearer file content mismatch"
+mode="$(stat -c '%a' "$bearer_file" 2>/dev/null || stat -f '%Lp' "$bearer_file")"
+[ "$mode" = "600" ] || fail "bearer file mode is $mode, want 600"
+grep -q "^::add-mask::$dummy\$" "$work/t1-ok/out" \
+  || fail "t1 run did not emit the add-mask line for the bearer"
+value_lines="$(grep -c "$dummy" "$work/t1-ok/out" || true)"
+[ "$value_lines" = "1" ] \
+  || fail "bearer value appears on $value_lines stdout lines, want exactly 1 (the add-mask line)"
+grep -q "^FLEET_COMMANDER_BEARER_FILE=$bearer_file\$" "$work/t1-ok/github-env" \
+  || fail "t1 run did not export FLEET_COMMANDER_BEARER_FILE"
+
+# (4) t2/t3: not provisioned by this step — a loud failure naming
+# the tracking issue, never a silent skip.
+for tier in t2 t3; do
+  if run_provision "$work/$tier" LAPTOP_TIERS="$tier" COMMANDER_MACHINE_BEARER="$dummy"; then
+    fail "$tier run exited zero"
+  fi
+  grep -q 'code#16368' "$work/$tier/err" \
+    || fail "$tier failure does not name its tracking issue (code#16368)"
+done
+
+# (5) Unknown tier and empty entries are usage errors.
+if run_provision "$work/t9" LAPTOP_TIERS="t9"; then
+  fail "unknown tier t9 exited zero"
+fi
+if run_provision "$work/empty-entry" LAPTOP_TIERS="t1,,t1" COMMANDER_MACHINE_BEARER="$dummy"; then
+  fail "empty tier entry exited zero"
+fi
+
+# (6) A bearer containing a newline is refused (log-mask safety).
+if run_provision "$work/newline" LAPTOP_TIERS="t1" COMMANDER_MACHINE_BEARER="$(printf 'a\nb')"; then
+  fail "newline bearer exited zero"
+fi
+[ ! -e "$work/newline/tiers/commander-machine-bearer" ] \
+  || fail "newline bearer left a file behind"
+
+# (7) Arguments are a usage error (strict contract).
+if (LAPTOP_TIERS="t1" bash "$provision" t1 >"$work/args.out" 2>"$work/args.err"); then
+  fail "passing an argument exited zero"
+fi
+
+# (8) Wiring: the action declares the inputs and runs the step
+# before Run command; the workflow declares the dispatch input and
+# the optional secret and passes both to the action.
+grep -Fq 'laptop_tiers:' "$action" || fail "action does not declare the laptop_tiers input"
+grep -Fq 'commander_machine_bearer:' "$action" || fail "action does not declare the commander_machine_bearer input"
+grep -Fq 'fleet-tier-provision.sh' "$action" || fail "action does not run fleet-tier-provision.sh"
+grep -Fq 'COMMANDER_MACHINE_BEARER: ${{ inputs.commander_machine_bearer }}' "$action" \
+  || fail "action does not pass the bearer to the step via the environment"
+provision_line=$(grep -nF 'name: Provision laptop tier credentials' "$action" | head -1 | cut -d: -f1)
+run_line=$(grep -nF -- '- name: Run command' "$action" | head -1 | cut -d: -f1)
+[ -n "$provision_line" ] && [ -n "$run_line" ] || fail "could not locate provision/run steps"
+[ "$provision_line" -lt "$run_line" ] \
+  || fail "provision step does not precede Run command (provision=$provision_line run=$run_line)"
+grep -Fq 'DESKTOP_COMMANDER_MACHINE_BEARER' "$workflow" \
+  || fail "workflow does not reference the DESKTOP_COMMANDER_MACHINE_BEARER secret"
+grep -Fq 'commander_machine_bearer: ${{ secrets.DESKTOP_COMMANDER_MACHINE_BEARER }}' "$workflow" \
+  || fail "workflow does not pass the bearer secret to the action"
+grep -Fq 'laptop_tiers: ${{ inputs.laptop_tiers }}' "$workflow" \
+  || fail "workflow does not pass laptop_tiers to the action"
+
+echo "test-fleet-tier-provision: all checks passed"
