@@ -171,16 +171,27 @@ provisions the tiers a dispatch explicitly opts into, via the
   input or a command argument (dispatch commands are visible in
   run metadata; the code-side dispatch boundary refuses commands
   embedding it, code#16161).
+- **T2 (http)** is provisioned today (developing-today/code#16368).
+  The workflow resolves the fleet secret `fleet.laptop-agent-token`
+  by name from the repository's Actions secret `LAPTOP_AGENT_TOKEN`
+  and the provisioning step materializes it at the consumer's fixed
+  path, `$HOME/tools/laptop-agent-token`, mode 0600, masked, before
+  the command runs. The value is never a dispatch input or a
+  command argument (the code-side dispatch boundary refuses
+  commands embedding it, code#16161).
 - **Required setup:** enroll the existing
   `desktop-commander.machine-bearer` value as the
   `DESKTOP_COMMANDER_MACHINE_BEARER` Actions secret on each
-  workflow repository that should serve T1 dispatches (a hands
-  step; the value moves by name only). Requesting `t1` without the
-  secret enrolled fails the job at the provisioning step, naming
-  the missing enrollment, instead of failing inside the command
-  with an opaque "secret unresolved".
-- **T2/T3** are not provisioned yet (developing-today/code#16368);
-  naming them fails loudly at the provisioning step rather than
+  workflow repository that should serve T1 dispatches, and the
+  existing `fleet.laptop-agent-token` value as the
+  `LAPTOP_AGENT_TOKEN` Actions secret on each that should serve T2
+  dispatches (hands steps; the values move by name only).
+  Requesting `t1` or `t2` without its secret enrolled fails the
+  job at the provisioning step, naming the missing enrollment,
+  instead of failing inside the command with an opaque
+  "secret unresolved".
+- **T3** is not provisioned yet (developing-today/code#16368);
+  naming it fails loudly at the provisioning step rather than
   silently skipping a requested tier.
 
 The provisioning boundary is regression-covered by

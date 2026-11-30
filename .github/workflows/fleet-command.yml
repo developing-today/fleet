@@ -152,6 +152,9 @@ on:
       DESKTOP_COMMANDER_MACHINE_BEARER:
         description: "The desktop-commander.machine-bearer value (dezren39/fleet#128), provisioned inside the job when laptop_tiers names t1. Never a dispatch input."
         required: false
+      LAPTOP_AGENT_TOKEN:
+        description: "The fleet.laptop-agent-token value (developing-today/code#16368), provisioned inside the job when laptop_tiers names t2. Never a dispatch input."
+        required: false
 
 permissions:
   contents: read
@@ -243,6 +246,7 @@ jobs:
           nix_cache_upload_url: ${{ secrets.NIX_CACHE_UPLOAD_URL }}
           laptop_tiers: ${{ inputs.laptop_tiers }}
           commander_machine_bearer: ${{ secrets.DESKTOP_COMMANDER_MACHINE_BEARER }}
+          laptop_agent_token: ${{ secrets.LAPTOP_AGENT_TOKEN }}
 
   run_macos:
     name: "macOS (${{ inputs.repo }})"
@@ -275,3 +279,4 @@ jobs:
           nix_cache_upload_url: ${{ secrets.NIX_CACHE_UPLOAD_URL }}
           laptop_tiers: ${{ inputs.laptop_tiers }}
           commander_machine_bearer: ${{ secrets.DESKTOP_COMMANDER_MACHINE_BEARER }}
+          laptop_agent_token: ${{ secrets.LAPTOP_AGENT_TOKEN }}
