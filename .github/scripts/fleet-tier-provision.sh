@@ -84,20 +84,20 @@ want_t2=0
 IFS=',' read -ra tiers <<<"$tiers_raw"
 for tier in "${tiers[@]}"; do
   case "$tier" in
-    t1) want_t1=1 ;;
-    t2) want_t2=1 ;;
-    t3) fail "laptop tier $tier is not provisioned by this step yet (developing-today/code#16368); refusing to run the command with a tier it asked for silently missing" ;;
-    "") fail "laptop_tiers has an empty entry (got '$tiers_raw'); name tiers as a comma-separated list such as 't1'" ;;
-    *) fail "unknown laptop tier '$tier' in laptop_tiers (got '$tiers_raw'); known tiers: t1, t2 (t3 tracked on developing-today/code#16368)" ;;
+  t1) want_t1=1 ;;
+  t2) want_t2=1 ;;
+  t3) fail "laptop tier $tier is not provisioned by this step yet (developing-today/code#16368); refusing to run the command with a tier it asked for silently missing" ;;
+  "") fail "laptop_tiers has an empty entry (got '$tiers_raw'); name tiers as a comma-separated list such as 't1'" ;;
+  *) fail "unknown laptop tier '$tier' in laptop_tiers (got '$tiers_raw'); known tiers: t1, t2 (t3 tracked on developing-today/code#16368)" ;;
   esac
 done
 
 if [ "$want_t1" -eq 1 ]; then
   bearer="${COMMANDER_MACHINE_BEARER:-}"
-  [ -n "$bearer" ] \
-    || fail "laptop_tiers includes t1 but no commander bearer was provisioned: the DESKTOP_COMMANDER_MACHINE_BEARER Actions secret is not set on the workflow repository (enroll the existing desktop-commander.machine-bearer value under that name; see docs/execution-surfaces.md)"
+  [ -n "$bearer" ] ||
+    fail "laptop_tiers includes t1 but no commander bearer was provisioned: the DESKTOP_COMMANDER_MACHINE_BEARER Actions secret is not set on the workflow repository (enroll the existing desktop-commander.machine-bearer value under that name; see docs/execution-surfaces.md)"
   case "$bearer" in
-    *$'\n'* | *$'\r'*) fail "the provisioned commander bearer contains a newline; refusing to write credential material that could break log masking" ;;
+  *$'\n'* | *$'\r'*) fail "the provisioned commander bearer contains a newline; refusing to write credential material that could break log masking" ;;
   esac
 
   # Register the value as a log mask before anything else can print.
@@ -123,10 +123,10 @@ fi
 
 if [ "$want_t2" -eq 1 ]; then
   token="${LAPTOP_AGENT_TOKEN:-}"
-  [ -n "$token" ] \
-    || fail "laptop_tiers includes t2 but no laptop-agent token was provisioned: the LAPTOP_AGENT_TOKEN Actions secret is not set on the workflow repository (enroll the existing fleet.laptop-agent-token value under that name; see docs/execution-surfaces.md)"
+  [ -n "$token" ] ||
+    fail "laptop_tiers includes t2 but no laptop-agent token was provisioned: the LAPTOP_AGENT_TOKEN Actions secret is not set on the workflow repository (enroll the existing fleet.laptop-agent-token value under that name; see docs/execution-surfaces.md)"
   case "$token" in
-    *$'\n'* | *$'\r'*) fail "the provisioned laptop-agent token contains a newline; refusing to write credential material that could break log masking" ;;
+  *$'\n'* | *$'\r'*) fail "the provisioned laptop-agent token contains a newline; refusing to write credential material that could break log masking" ;;
   esac
 
   # Same mask-first discipline as T1.

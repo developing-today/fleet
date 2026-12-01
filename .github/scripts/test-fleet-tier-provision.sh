@@ -85,8 +85,8 @@ grep -q "^FLEET_COMMANDER_BEARER_FILE=$bearer_file\$" "$work/t1-ok/github-env" |
 if run_provision "$work/t3" LAPTOP_TIERS="t3" COMMANDER_MACHINE_BEARER="$dummy"; then
   fail "t3 run exited zero"
 fi
-grep -q 'code#16368' "$work/t3/err" \
-  || fail "t3 failure does not name its tracking issue (code#16368)"
+grep -q 'code#16368' "$work/t3/err" ||
+  fail "t3 failure does not name its tracking issue (code#16368)"
 
 dummy_token="dummy-token-value-for-tests-only"
 
@@ -95,10 +95,10 @@ dummy_token="dummy-token-value-for-tests-only"
 if run_provision "$work/t2-missing" LAPTOP_TIERS="t2" LAPTOP_AGENT_TOKEN_FILE="$work/t2-missing/token"; then
   fail "t2 without a token exited zero"
 fi
-grep -q 'LAPTOP_AGENT_TOKEN' "$work/t2-missing/err" \
-  || fail "t2-missing failure does not name the missing Actions secret"
-[ ! -e "$work/t2-missing/token" ] \
-  || fail "t2-missing run left a token file behind"
+grep -q 'LAPTOP_AGENT_TOKEN' "$work/t2-missing/err" ||
+  fail "t2-missing failure does not name the missing Actions secret"
+[ ! -e "$work/t2-missing/token" ] ||
+  fail "t2-missing run left a token file behind"
 
 # (4b) t2 with a token, at the consumer's fixed default path
 # ($HOME/tools/laptop-agent-token): file written mode-0600 with
@@ -112,11 +112,11 @@ token_file="$work/t2-ok/home/tools/laptop-agent-token"
 [ "$(cat "$token_file")" = "$dummy_token" ] || fail "token file content mismatch"
 mode="$(stat -c '%a' "$token_file" 2>/dev/null || stat -f '%Lp' "$token_file")"
 [ "$mode" = "600" ] || fail "token file mode is $mode, want 600"
-grep -q "^::add-mask::$dummy_token\$" "$work/t2-ok/out" \
-  || fail "t2 run did not emit the add-mask line for the token"
+grep -q "^::add-mask::$dummy_token\$" "$work/t2-ok/out" ||
+  fail "t2 run did not emit the add-mask line for the token"
 value_lines="$(grep -c "$dummy_token" "$work/t2-ok/out" || true)"
-[ "$value_lines" = "1" ] \
-  || fail "token value appears on $value_lines stdout lines, want exactly 1 (the add-mask line)"
+[ "$value_lines" = "1" ] ||
+  fail "token value appears on $value_lines stdout lines, want exactly 1 (the add-mask line)"
 
 # (4c) t1+t2 together: both credentials are provisioned.
 if ! run_provision "$work/t1t2" LAPTOP_TIERS="t1,t2" COMMANDER_MACHINE_BEARER="$dummy" LAPTOP_AGENT_TOKEN="$dummy_token" LAPTOP_AGENT_TOKEN_FILE="$work/t1t2/token"; then
@@ -129,8 +129,8 @@ fi
 if run_provision "$work/token-newline" LAPTOP_TIERS="t2" LAPTOP_AGENT_TOKEN="$(printf 'a\nb')" LAPTOP_AGENT_TOKEN_FILE="$work/token-newline/token"; then
   fail "newline token exited zero"
 fi
-[ ! -e "$work/token-newline/token" ] \
-  || fail "newline token left a file behind"
+[ ! -e "$work/token-newline/token" ] ||
+  fail "newline token left a file behind"
 
 # (5) Unknown tier and empty entries are usage errors.
 if run_provision "$work/t9" LAPTOP_TIERS="t9"; then
@@ -163,20 +163,20 @@ grep -Fq 'COMMANDER_MACHINE_BEARER: ${{ inputs.commander_machine_bearer }}' "$ac
 provision_line=$(grep -nF 'name: Provision laptop tier credentials' "$action" | head -1 | cut -d: -f1)
 run_line=$(grep -nF -- '- name: Run command' "$action" | head -1 | cut -d: -f1)
 [ -n "$provision_line" ] && [ -n "$run_line" ] || fail "could not locate provision/run steps"
-[ "$provision_line" -lt "$run_line" ] \
-  || fail "provision step does not precede Run command (provision=$provision_line run=$run_line)"
-grep -Fq 'DESKTOP_COMMANDER_MACHINE_BEARER' "$workflow" \
-  || fail "workflow does not reference the DESKTOP_COMMANDER_MACHINE_BEARER secret"
-grep -Fq 'commander_machine_bearer: ${{ secrets.DESKTOP_COMMANDER_MACHINE_BEARER }}' "$workflow" \
-  || fail "workflow does not pass the bearer secret to the action"
-grep -Fq 'laptop_tiers: ${{ inputs.laptop_tiers }}' "$workflow" \
-  || fail "workflow does not pass laptop_tiers to the action"
+[ "$provision_line" -lt "$run_line" ] ||
+  fail "provision step does not precede Run command (provision=$provision_line run=$run_line)"
+grep -Fq 'DESKTOP_COMMANDER_MACHINE_BEARER' "$workflow" ||
+  fail "workflow does not reference the DESKTOP_COMMANDER_MACHINE_BEARER secret"
+grep -Fq 'commander_machine_bearer: ${{ secrets.DESKTOP_COMMANDER_MACHINE_BEARER }}' "$workflow" ||
+  fail "workflow does not pass the bearer secret to the action"
+grep -Fq 'laptop_tiers: ${{ inputs.laptop_tiers }}' "$workflow" ||
+  fail "workflow does not pass laptop_tiers to the action"
 grep -Fq 'laptop_agent_token:' "$action" || fail "action does not declare the laptop_agent_token input"
-grep -Fq 'LAPTOP_AGENT_TOKEN: ${{ inputs.laptop_agent_token }}' "$action" \
-  || fail "action does not pass the token to the step via the environment"
-grep -Fq 'LAPTOP_AGENT_TOKEN' "$workflow" \
-  || fail "workflow does not reference the LAPTOP_AGENT_TOKEN secret"
-grep -Fq 'laptop_agent_token: ${{ secrets.LAPTOP_AGENT_TOKEN }}' "$workflow" \
-  || fail "workflow does not pass the token secret to the action"
+grep -Fq 'LAPTOP_AGENT_TOKEN: ${{ inputs.laptop_agent_token }}' "$action" ||
+  fail "action does not pass the token to the step via the environment"
+grep -Fq 'LAPTOP_AGENT_TOKEN' "$workflow" ||
+  fail "workflow does not reference the LAPTOP_AGENT_TOKEN secret"
+grep -Fq 'laptop_agent_token: ${{ secrets.LAPTOP_AGENT_TOKEN }}' "$workflow" ||
+  fail "workflow does not pass the token secret to the action"
 
 echo "test-fleet-tier-provision: all checks passed"
