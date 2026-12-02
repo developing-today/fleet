@@ -46,7 +46,7 @@ inputs:
     required: false
     default: ""
   laptop_tiers:
-    description: "Comma-separated laptop tiers to provision inside the job (dezren39/fleet#128); empty provisions nothing. Only t1 and t2 are provisioned today — t3 is tracked on developing-today/code#16368 and fails loudly if named."
+    description: "Comma-separated laptop tiers to provision inside the job (dezren39/fleet#128); empty provisions nothing. t1, t2 and t3 are provisioned today (t3: developing-today/code#17171)."
     required: false
     default: ""
   commander_machine_bearer:
@@ -55,6 +55,10 @@ inputs:
     default: ""
   laptop_agent_token:
     description: "The fleet.laptop-agent-token value, supplied by the workflow from the LAPTOP_AGENT_TOKEN Actions secret. Consumed only when laptop_tiers names t2; never a dispatch input."
+    required: false
+    default: ""
+  session_proxy:
+    description: "The enrolled seat's session-proxy credential, supplied by the workflow from the FLEET_T3_SESSION_PROXY Actions secret. Consumed only when laptop_tiers names t3; never a dispatch input."
     required: false
     default: ""
 runs:
@@ -260,6 +264,7 @@ runs:
         LAPTOP_TIERS: ${{ inputs.laptop_tiers }}
         COMMANDER_MACHINE_BEARER: ${{ inputs.commander_machine_bearer }}
         LAPTOP_AGENT_TOKEN: ${{ inputs.laptop_agent_token }}
+        SESSION_PROXY: ${{ inputs.session_proxy }}
       run: |
         set -euo pipefail
         bash "$GITHUB_WORKSPACE/.github/scripts/fleet-tier-provision.sh"
