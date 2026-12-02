@@ -185,14 +185,22 @@ provisions the tiers a dispatch explicitly opts into, via the
   workflow repository that should serve T1 dispatches, and the
   existing `fleet.laptop-agent-token` value as the
   `LAPTOP_AGENT_TOKEN` Actions secret on each that should serve T2
-  dispatches (hands steps; the values move by name only).
-  Requesting `t1` or `t2` without its secret enrolled fails the
+  dispatches, and the existing session-proxy credential as the
+  `FLEET_T3_SESSION_PROXY` Actions secret on each that should
+  serve T3 dispatches (hands steps; the values move by name only).
+  Requesting `t1`, `t2` or `t3` without its secret enrolled fails the
   job at the provisioning step, naming the missing enrollment,
   instead of failing inside the command with an opaque
   "secret unresolved".
-- **T3** is not provisioned yet (developing-today/code#16368);
-  naming it fails loudly at the provisioning step rather than
-  silently skipping a requested tier.
+- **T3 (ssh)** is provisioned today (developing-today/code#17171).
+  The workflow resolves the enrolled seat's session-proxy
+  credential by name from the repository's Actions secret
+  `FLEET_T3_SESSION_PROXY` and the provisioning step exports it —
+  masked first — as `HTTPS_PROXY` into the job environment for
+  later steps. The T3 consumer (fleet-proxy's CONNECT helper)
+  reads the proxy from its process environment only, so the
+  credential travels in runtime env, never as a dispatch input or
+  command argument, and is never written to a file on the runner.
 
 The provisioning boundary is regression-covered by
 `.github/scripts/test-fleet-tier-provision.sh`.
