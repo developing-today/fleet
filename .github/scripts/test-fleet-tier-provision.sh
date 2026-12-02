@@ -80,13 +80,41 @@ value_lines="$(grep -c "$dummy" "$work/t1-ok/out" || true)"
 grep -q "^FLEET_COMMANDER_BEARER_FILE=$bearer_file\$" "$work/t1-ok/github-env" ||
   fail "t1 run did not export FLEET_COMMANDER_BEARER_FILE"
 
-# (4) t3: not provisioned by this step — a loud failure naming
-# the tracking issue, never a silent skip.
-if run_provision "$work/t3" LAPTOP_TIERS="t3" COMMANDER_MACHINE_BEARER="$dummy"; then
-  fail "t3 run exited zero"
+# (4) t3 without an enrolled session proxy: hard failure naming
+# the missing Actions secret, and nothing is exported.
+if run_provision "$work/t3-missing" LAPTOP_TIERS="t3"; then
+  fail "t3 without a session proxy exited zero"
 fi
-grep -q 'code#16368' "$work/t3/err" ||
-  fail "t3 failure does not name its tracking issue (code#16368)"
+grep -q 'FLEET_T3_SESSION_PROXY' "$work/t3-missing/err" ||
+  fail "t3-missing failure does not name the missing Actions secret"
+grep -q 'HTTPS_PROXY' "$work/t3-missing/github-env" &&
+  fail "t3-missing run exported HTTPS_PROXY"
+
+dummy_proxy="http://dummy-proxy-credential-for-tests-only@proxy.invalid:3130"
+
+# (4e) t3 with a session proxy: the value is registered as a
+# mask, exported as HTTPS_PROXY into the job env file for later
+# steps, appears on exactly one stdout line (the add-mask line),
+# and no credential file is written anywhere.
+if ! run_provision "$work/t3-ok" LAPTOP_TIERS="t3" SESSION_PROXY="$dummy_proxy"; then
+  fail "t3 with a session proxy exited non-zero: $(cat "$work/t3-ok/err")"
+fi
+grep -q "^HTTPS_PROXY=$dummy_proxy\$" "$work/t3-ok/github-env" ||
+  fail "t3 run did not export HTTPS_PROXY into the job env"
+grep -q "^::add-mask::$dummy_proxy\$" "$work/t3-ok/out" ||
+  fail "t3 run did not emit the add-mask line for the session proxy"
+value_lines="$(grep -c "$dummy_proxy" "$work/t3-ok/out" || true)"
+[ "$value_lines" = "1" ] ||
+  fail "session proxy value appears on $value_lines stdout lines, want exactly 1 (the add-mask line)"
+[ ! -e "$work/t3-ok/tiers" ] || fail "t3 run created a tier directory (T3 writes no file)"
+
+# (4f) A session proxy containing a newline is refused and
+# nothing is exported (log-mask safety).
+if run_provision "$work/proxy-newline" LAPTOP_TIERS="t3" SESSION_PROXY="$(printf 'a\nb')"; then
+  fail "newline session proxy exited zero"
+fi
+grep -q 'HTTPS_PROXY' "$work/proxy-newline/github-env" &&
+  fail "newline session proxy exported HTTPS_PROXY"
 
 dummy_token="dummy-token-value-for-tests-only"
 
@@ -131,6 +159,15 @@ if run_provision "$work/token-newline" LAPTOP_TIERS="t2" LAPTOP_AGENT_TOKEN="$(p
 fi
 [ ! -e "$work/token-newline/token" ] ||
   fail "newline token left a file behind"
+
+# (4h) t1+t2+t3 together: all three tiers are provisioned.
+if ! run_provision "$work/t1t2t3" LAPTOP_TIERS="t1,t2,t3" COMMANDER_MACHINE_BEARER="$dummy" LAPTOP_AGENT_TOKEN="$dummy_token" LAPTOP_AGENT_TOKEN_FILE="$work/t1t2t3/token" SESSION_PROXY="$dummy_proxy"; then
+  fail "t1,t2,t3 run exited non-zero: $(cat "$work/t1t2t3/err")"
+fi
+[ -f "$work/t1t2t3/tiers/commander-machine-bearer" ] || fail "t1,t2,t3 run did not write the bearer file"
+[ -f "$work/t1t2t3/token" ] || fail "t1,t2,t3 run did not write the token file"
+grep -q "^HTTPS_PROXY=$dummy_proxy\$" "$work/t1t2t3/github-env" ||
+  fail "t1,t2,t3 run did not export HTTPS_PROXY"
 
 # (5) Unknown tier and empty entries are usage errors.
 if run_provision "$work/t9" LAPTOP_TIERS="t9"; then
@@ -178,5 +215,13 @@ grep -Fq 'LAPTOP_AGENT_TOKEN' "$workflow" ||
   fail "workflow does not reference the LAPTOP_AGENT_TOKEN secret"
 grep -Fq 'laptop_agent_token: ${{ secrets.LAPTOP_AGENT_TOKEN }}' "$workflow" ||
   fail "workflow does not pass the token secret to the action"
+
+grep -Fq 'session_proxy:' "$action" || fail "action does not declare the session_proxy input"
+grep -Fq 'SESSION_PROXY: ${{ inputs.session_proxy }}' "$action" ||
+  fail "action does not pass the session proxy to the step via the environment"
+grep -Fq 'FLEET_T3_SESSION_PROXY' "$workflow" ||
+  fail "workflow does not reference the FLEET_T3_SESSION_PROXY secret"
+grep -Fq 'session_proxy: ${{ secrets.FLEET_T3_SESSION_PROXY }}' "$workflow" ||
+  fail "workflow does not pass the session-proxy secret to the action"
 
 echo "test-fleet-tier-provision: all checks passed"
