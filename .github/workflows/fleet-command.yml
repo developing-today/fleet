@@ -77,7 +77,7 @@ on:
         required: false
         default: ""
       laptop_tiers:
-        description: "Comma-separated laptop tiers to provision inside the job (dezren39/fleet#128); blank provisions nothing. Only t1 is provisioned today."
+        description: "Comma-separated laptop tiers to provision inside the job (dezren39/fleet#128); blank provisions nothing. t1, t2 and t3 are provisioned today."
         type: string
         required: false
         default: ""
@@ -154,6 +154,9 @@ on:
         required: false
       LAPTOP_AGENT_TOKEN:
         description: "The fleet.laptop-agent-token value (developing-today/code#16368), provisioned inside the job when laptop_tiers names t2. Never a dispatch input."
+        required: false
+      FLEET_T3_SESSION_PROXY:
+        description: "The enrolled seat's session-proxy credential (developing-today/code#17171), provisioned inside the job when laptop_tiers names t3. Never a dispatch input."
         required: false
 
 permissions:
@@ -247,6 +250,7 @@ jobs:
           laptop_tiers: ${{ inputs.laptop_tiers }}
           commander_machine_bearer: ${{ secrets.DESKTOP_COMMANDER_MACHINE_BEARER }}
           laptop_agent_token: ${{ secrets.LAPTOP_AGENT_TOKEN }}
+          session_proxy: ${{ secrets.FLEET_T3_SESSION_PROXY }}
 
   run_macos:
     name: "macOS (${{ inputs.repo }})"
@@ -280,3 +284,4 @@ jobs:
           laptop_tiers: ${{ inputs.laptop_tiers }}
           commander_machine_bearer: ${{ secrets.DESKTOP_COMMANDER_MACHINE_BEARER }}
           laptop_agent_token: ${{ secrets.LAPTOP_AGENT_TOKEN }}
+          session_proxy: ${{ secrets.FLEET_T3_SESSION_PROXY }}

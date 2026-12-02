@@ -46,9 +46,20 @@
 # that asks for a tier must never reach the command step and fail
 # later with an opaque "secret unresolved" from inside the command.
 #
-# T3 is not provisioned here: its in-job leg is tracked on
-# developing-today/code#16368, and naming it fails loudly rather
-# than silently skipping a tier the dispatch asked for.
+# T3 (ssh): the credential is the enrolled seat's session-proxy
+# credential. The T3 consumer contract is environment-only:
+# fleet-proxy's CONNECT helper reads HTTPS_PROXY from the process
+# environment (fleet-proxy/src/tunnel.rs) and the credential must
+# travel in runtime env, never argv (fleet-proxy/src/stdio.rs).
+# There is therefore no file to materialize: the workflow resolves
+# the value by name from the repository's Actions secrets
+# (FLEET_T3_SESSION_PROXY) and hands it to this step through the
+# environment only, under the same never-in-dispatch rule as T1/T2
+# (code#16161). The step masks the value first, then appends
+# HTTPS_PROXY to $GITHUB_ENV so later steps inherit it. The value
+# exists only in the Actions secret store and the job's masked
+# process env — no on-disk artifact (developing-today/code#17171,
+# the T3 follow-on of #16368; design D2 recorded on that issue).
 #
 # Contract: no arguments; anything passed is a usage error.
 # Environment (inputs):
@@ -60,13 +71,21 @@
 #   LAPTOP_AGENT_TOKEN        the T2 token value, from the
 #                             workflow's Actions-secret reference;
 #                             required non-empty when t2 is named
+#   SESSION_PROXY             the T3 session-proxy value (a proxy
+#                             URL carrying the credential), from
+#                             the workflow's Actions-secret
+#                             reference; required non-empty when
+#                             t3 is named
 #   LAPTOP_AGENT_TOKEN_FILE   T2 token file path override
 #                             (default: $HOME/tools/laptop-agent-token,
 #                             the consumer's fixed path)
 #   FLEET_TIER_DIR            directory for provisioned material
 #                             (default: $GITHUB_WORKSPACE/.fleet/tiers)
 #   GITHUB_ENV                when set, FLEET_COMMANDER_BEARER_FILE
-#                             is appended for later steps
+#                             (t1) and HTTPS_PROXY (t3) are
+#                             appended for later steps; required
+#                             when t3 is named, since the env is
+#                             the T3 delivery mechanism
 set -euo pipefail
 
 fail() {
@@ -81,14 +100,15 @@ tiers_raw="${LAPTOP_TIERS:-}"
 
 want_t1=0
 want_t2=0
+want_t3=0
 IFS=',' read -ra tiers <<<"$tiers_raw"
 for tier in "${tiers[@]}"; do
   case "$tier" in
   t1) want_t1=1 ;;
   t2) want_t2=1 ;;
-  t3) fail "laptop tier $tier is not provisioned by this step yet (developing-today/code#16368); refusing to run the command with a tier it asked for silently missing" ;;
+  t3) want_t3=1 ;;
   "") fail "laptop_tiers has an empty entry (got '$tiers_raw'); name tiers as a comma-separated list such as 't1'" ;;
-  *) fail "unknown laptop tier '$tier' in laptop_tiers (got '$tiers_raw'); known tiers: t1, t2 (t3 tracked on developing-today/code#16368)" ;;
+  *) fail "unknown laptop tier '$tier' in laptop_tiers (got '$tiers_raw'); known tiers: t1, t2, t3" ;;
   esac
 done
 
@@ -142,4 +162,26 @@ if [ "$want_t2" -eq 1 ]; then
 
   mode="$(stat -c '%a' "$token_file" 2>/dev/null || stat -f '%Lp' "$token_file")"
   echo "T2 laptop-agent token provisioned by name (file: $token_file, mode $mode; value masked, never printed)"
+fi
+
+if [ "$want_t3" -eq 1 ]; then
+  proxy="${SESSION_PROXY:-}"
+  [ -n "$proxy" ] ||
+    fail "laptop_tiers includes t3 but no session proxy was provisioned: the FLEET_T3_SESSION_PROXY Actions secret is not set on the workflow repository (enroll the existing session-proxy credential under that name; see docs/execution-surfaces.md)"
+  case "$proxy" in
+  *$'\n'* | *$'\r'*) fail "the provisioned session proxy contains a newline; refusing to export credential material that could break log masking" ;;
+  esac
+  [ -n "${GITHUB_ENV:-}" ] ||
+    fail "laptop_tiers includes t3 but GITHUB_ENV is not set: the T3 credential travels in the job environment only, so there is no way to hand HTTPS_PROXY to later steps"
+
+  # Same mask-first discipline as T1/T2: register the value as a
+  # log mask before it is written anywhere, even into $GITHUB_ENV.
+  printf '::add-mask::%s\n' "$proxy"
+
+  # Environment-only delivery: no file is written (the consumer
+  # reads HTTPS_PROXY from its process env; an on-disk copy would
+  # be a second, unneeded home for the credential).
+  printf 'HTTPS_PROXY=%s\n' "$proxy" >>"$GITHUB_ENV"
+
+  echo "T3 session proxy provisioned by name (exported as HTTPS_PROXY for later steps; value masked, never printed, no file written)"
 fi
