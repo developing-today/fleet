@@ -33,7 +33,7 @@
 #   LAPTOP_TIERS        named laptop tiers (non-empty requests the
 #                       install, as for tier provisioning)
 #   FLEET_INSTALL_BINARY  "1" requests the install on its own
-#   FLEET_STATIC_TAG    release tag pin (default fleet-static-74eee89)
+#   FLEET_STATIC_TAG    release tag pin (default fleet-static-226d38c)
 #   FLEET_BIN_DIR       install directory
 #                       (default: $GITHUB_WORKSPACE/.fleet/bin)
 #   GITHUB_PATH         when set, the install directory is appended
@@ -53,7 +53,7 @@ if [ -z "${LAPTOP_TIERS:-}" ] && [ "${FLEET_INSTALL_BINARY:-}" != "1" ]; then
   exit 0
 fi
 
-tag="${FLEET_STATIC_TAG:-fleet-static-74eee89}"
+tag="${FLEET_STATIC_TAG:-fleet-static-226d38c}"
 asset="fleet-x86_64-linux-musl"
 base="${FLEET_DOWNLOAD_BASE:-https://github.com/developing-today/code/releases/download}"
 

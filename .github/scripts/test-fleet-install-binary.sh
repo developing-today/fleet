@@ -91,7 +91,7 @@ fi
   fail "installed fleet does not run"
 grep -q "^$work/tiers/bin\$" "$work/tiers/github-path" ||
   fail "tiers run did not append the bin directory to GITHUB_PATH"
-grep -q 'fleet-static-74eee89' "$work/tiers/out" ||
+grep -q 'fleet-static-226d38c' "$work/tiers/out" ||
   fail "tiers run did not report the pinned release tag"
 
 # (3) FLEET_INSTALL_BINARY=1 alone also requests the install.
