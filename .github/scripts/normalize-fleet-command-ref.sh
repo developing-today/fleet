@@ -10,6 +10,15 @@ if [ "$#" -ne 1 ]; then
 fi
 
 ref="$1"
+# The caller appends this script's stdout to $GITHUB_OUTPUT, so a ref
+# carrying a newline/CR (or any control character) would inject extra
+# output lines. Git ref names cannot contain control characters anyway.
+case "$ref" in
+*[[:cntrl:]]*)
+  echo "ref must not contain control characters" >&2
+  exit 2
+  ;;
+esac
 if [[ "$ref" =~ ^pull/([0-9]+)/(merge|head)$ ]]; then
   ref="refs/pull/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
 fi
