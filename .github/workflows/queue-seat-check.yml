@@ -1,0 +1,48 @@
+name: Queue seat check
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/queue-seat-check.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  seat:
+    if: github.ref == 'refs/heads/main' && github.repository == 'developing-today/fleet'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      LAPTOP_TIERS: t1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install checksummed Fleet client
+        run: bash .github/scripts/fleet-install-binary.sh
+      - name: Provision commander
+        env:
+          DESKTOP_COMMANDER_MACHINE_BEARER: ${{ secrets.DESKTOP_COMMANDER_MACHINE_BEARER }}
+        run: bash .github/scripts/fleet-tier-provision.sh
+      - name: Inspect queue services without reading credentials or task payloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          probe=$(cat <<'SH'
+          echo queue-probe=start
+          if [ "$(hostname -s)" = amd-6 ]; then echo broker-seat=yes; else echo broker-seat=no; fi
+          for unit in git-pull.timer fleet-fetch.timer fleet-fetch.service; do
+            echo "$unit=$(systemctl is-active "$unit" 2>/dev/null || true)"
+          done
+          if grep -Fq 'systemd_invocation' /home/hatch/tools/fleet-fetch.py; then echo fetch-code=current; else echo fetch-code=missing; fi
+          if command -v fleet >/dev/null && fleet queue quarantine-recheck --help 2>/dev/null | grep -q -- '--task'; then echo targeted-recheck=yes; else echo targeted-recheck=no; fi
+          echo queue-probe=end
+          SH
+          )
+          result=$(timeout 90 fleet laptop exec --form T1 -- bash -c "$probe" 2>&1) || {
+            echo "::error::Fleet T1 seat check failed"
+            exit 1
+          }
+          grep -Ex '(queue-probe=(start|end)|broker-seat=(yes|no)|fetch-code=(missing|current)|targeted-recheck=(yes|no)|(git-pull.timer|fleet-fetch.timer|fleet-fetch.service)=(active|inactive|failed|activating|unknown))' <<<"$result"
+          grep -Fxq 'queue-probe=end' <<<"$result"
