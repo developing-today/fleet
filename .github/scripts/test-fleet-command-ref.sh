@@ -31,6 +31,13 @@ if bash "$normalize" one two >/dev/null 2>&1; then
   fail "normalizer accepted extra arguments"
 fi
 
+if bash "$normalize" "$(printf 'x\ninjected=1')" >/dev/null 2>&1; then
+  fail "normalizer accepted a newline in the ref (GITHUB_OUTPUT injection)"
+fi
+if bash "$normalize" "$(printf 'x\rinjected=1')" >/dev/null 2>&1; then
+  fail "normalizer accepted a carriage return in the ref"
+fi
+
 grep -Fq 'bash "$GITHUB_WORKSPACE/.github/scripts/normalize-fleet-command-ref.sh" "$TARGET_REF" >> "$GITHUB_OUTPUT"' "$action" ||
   fail "fleet-command action does not use the tested ref normalizer"
 grep -Fq 'TARGET_REF: ${{ steps.target-ref.outputs.ref }}' "$action" ||
