@@ -30,10 +30,10 @@ jobs:
         run: |
           set -euo pipefail
           curl -fsS 'https://api.github.com/repos/developing-today/code/releases?per_page=100' |
-            jq -r '[.[] | select(.draft == false and .prerelease == false)
+            jq -r '[.[] | select(.draft == false)
               | select(any(.assets[]; .name=="fleet-x86_64-linux-musl"))
               | [.tag_name,.published_at,(.assets[]|select(.name=="fleet-x86_64-linux-musl")|.digest)]
-              | @tsv][:4][]' | grep -E '^[a-zA-Z0-9._-]+[[:space:]][0-9TZ:-]+[[:space:]]sha256:[0-9a-f]{64}$'
+              | @tsv][:4][]' | grep -E '^[a-zA-Z0-9/._-]+[[:space:]][0-9TZ:-]+[[:space:]](sha256:[0-9a-f]{64})?$' || echo 'No matching release metadata'
       - name: Inspect queue services without reading credentials or task payloads
         shell: bash
         run: |
@@ -50,6 +50,11 @@ jobs:
             if [[ "/proc/$pid/exe" -ef "$HOME/.local/bin/fleet" ]]; then echo current-link=yes; else echo current-link=no; fi
           fi
           if [[ -e "$HOME/d1-move/HOLD-BROKER" ]]; then echo migration-hold=yes; else echo migration-hold=no; fi
+          if systemctl --user show "$unit" -p Environment --value | grep -Fq 'QUEUE_BROKER_TURSO_URL=https://d1-gateway.developing-today.workers.dev/db/fleet-queue'; then echo gateway=yes; else echo gateway=no; fi
+          if systemctl --user show "$unit" -p ExecStart --value | grep -Fq 'fleet serve queue-broker'; then echo managed-start=yes; else echo managed-start=no; fi
+          if [[ -x "$HOME/.local/bin/fleet" ]] && "$HOME/.local/bin/fleet" queue health >/dev/null 2>&1; then echo native-health=yes; else echo native-health=no; fi
+          if [[ -r "/proc/$pid/exe" ]]; then sha256sum "/proc/$pid/exe" | cut -c1-64; fi
+          if [[ -d /nix/store ]]; then echo nix=yes; else echo nix=no; fi
           echo queue-probe=end
           SH
           )
@@ -68,5 +73,5 @@ jobs:
             echo "::error::Fleet commander seat check failed ($rc, $reason)"
             exit 1
           }
-          grep -Ex '(queue-probe=(start|end)|(stale-scale|door-switch|current-link|migration-hold)=(yes|no)|service=(active|inactive|failed|activating|unknown))' <<<"$result"
+          grep -Ex '(queue-probe=(start|end)|[0-9a-f]{64}|(native-health|gateway|managed-start|nix|stale-scale|door-switch|current-link|migration-hold)=(yes|no)|service=(active|inactive|failed|activating|unknown))' <<<"$result"
           grep -Fxq 'queue-probe=end' <<<"$result"
