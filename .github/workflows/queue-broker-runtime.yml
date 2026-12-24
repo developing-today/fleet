@@ -1,0 +1,72 @@
+name: Queue broker runtime check
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/queue-broker-runtime.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  seat:
+    if: github.ref == 'refs/heads/main' && github.repository == 'dezren39/fleet'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      FLEET_INSTALL_BINARY: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install checksummed Fleet client
+        run: bash .github/scripts/fleet-install-binary.sh
+      - name: Provision Fleet commander
+        env:
+          COMMANDER_MACHINE_BEARER: ${{ secrets.DESKTOP_COMMANDER_MACHINE_BEARER }}
+          LAPTOP_TIERS: t1
+        run: bash .github/scripts/fleet-tier-provision.sh
+      - name: Identify published Linux candidates from the official release feed
+        run: |
+          set -euo pipefail
+          curl -fsS 'https://api.github.com/repos/developing-today/code/releases?per_page=100' |
+            jq -r '[.[] | select(.draft == false and .prerelease == false)
+              | select(any(.assets[]; .name=="fleet-x86_64-linux-musl"))
+              | [.tag_name,.published_at,(.assets[]|select(.name=="fleet-x86_64-linux-musl")|.digest)]
+              | @tsv][:4][]' | grep -E '^[a-zA-Z0-9._-]+[[:space:]][0-9TZ:-]+[[:space:]]sha256:[0-9a-f]{64}$'
+      - name: Inspect queue services without reading credentials or task payloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          probe=$(cat <<'SH'
+          echo queue-probe=start
+          unit=queue-broker.service
+          state=$(systemctl --user is-active "$unit" 2>/dev/null || true)
+          echo "service=$state"
+          pid=$(systemctl --user show -p MainPID --value "$unit" 2>/dev/null || true)
+          if [[ "$pid" =~ ^[1-9][0-9]*$ && -r "/proc/$pid/exe" ]]; then
+            if LC_ALL=C grep -aFq 'is not on the design scale' "/proc/$pid/exe"; then echo stale-scale=yes; else echo stale-scale=no; fi
+            if LC_ALL=C grep -aFq 'QUEUE_BROKER_DOOR_LIVE' "/proc/$pid/exe"; then echo door-switch=yes; else echo door-switch=no; fi
+            if [[ "/proc/$pid/exe" -ef "$HOME/.local/bin/fleet" ]]; then echo current-link=yes; else echo current-link=no; fi
+          fi
+          if [[ -e "$HOME/d1-move/HOLD-BROKER" ]]; then echo migration-hold=yes; else echo migration-hold=no; fi
+          echo queue-probe=end
+          SH
+          )
+          result=$(timeout 90 fleet commander exec --timeout 45 -- bash -c "$probe" </dev/null 2>&1) || {
+            rc=$?
+            case "${result,,}" in
+              *unrecognized*|*unknown*command*|*unexpected*argument*|*usage:*) reason=client ;;
+              *401*|*403*|*unauthorized*|*forbidden*) reason=authorization ;;
+              *502*|*503*|*504*|*530*|*1033*) reason=gateway ;;
+              *refused*|*guard*) reason=refused ;;
+              *timeout*|*timed*out*) reason=timeout ;;
+              *transport*|*connect*|*resolve*) reason=transport ;;
+              *token*) reason=credential ;;
+              *) reason=unclassified ;;
+            esac
+            echo "::error::Fleet commander seat check failed ($rc, $reason)"
+            exit 1
+          }
+          grep -Ex '(queue-probe=(start|end)|(stale-scale|door-switch|current-link|migration-hold)=(yes|no)|service=(active|inactive|failed|activating|unknown))' <<<"$result"
+          grep -Fxq 'queue-probe=end' <<<"$result"
