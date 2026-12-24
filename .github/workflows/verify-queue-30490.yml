@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: developing-today/code
-          ref: e4203e50bc6a837d3bf353fe4a19a861efeefa0d
+          ref: 6110407f38e668614690ba3520ade7a0b5502320
           persist-credentials: false
       - run: rustup toolchain install 1.99.1 --profile minimal
       - name: Exercise broker forwarding, priority and replica tests
