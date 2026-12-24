@@ -26,15 +26,7 @@ jobs:
           COMMANDER_MACHINE_BEARER: ${{ secrets.DESKTOP_COMMANDER_MACHINE_BEARER }}
           LAPTOP_TIERS: t1
         run: bash .github/scripts/fleet-tier-provision.sh
-      - name: Identify published Linux candidates from the official release feed
-        run: |
-          set -euo pipefail
-          curl -fsS 'https://api.github.com/repos/developing-today/code/releases?per_page=100' |
-            jq -r '[.[] | select(.draft == false)
-              | select(any(.assets[]; .name=="fleet-x86_64-linux-musl"))
-              | [.tag_name,.published_at,(.assets[]|select(.name=="fleet-x86_64-linux-musl")|.digest)]
-              | @tsv][:4][]' | grep -E '^[a-zA-Z0-9/._-]+[[:space:]][0-9TZ:-]+[[:space:]](sha256:[0-9a-f]{64})?$' || echo 'No matching release metadata'
-      - name: Inspect queue services without reading credentials or task payloads
+      - name: Inspect runtime and stage the pinned broker candidate without activation
         shell: bash
         run: |
           set -euo pipefail
@@ -55,10 +47,71 @@ jobs:
           if [[ -x "$HOME/.local/bin/fleet" ]] && "$HOME/.local/bin/fleet" queue health >/dev/null 2>&1; then echo native-health=yes; else echo native-health=no; fi
           if [[ -r "/proc/$pid/exe" ]]; then sha256sum "/proc/$pid/exe" | cut -c1-64; fi
           if [[ -d /nix/store ]]; then echo nix=yes; else echo nix=no; fi
+          rev=2dcc18e458e767dd2d9fb311285b5bfab54d6d7c
+          root="$HOME/git/code"
+          out="$HOME/.local/state/fleet/queue-23208-$rev"
+          build=queue-23208-build
+          if [[ -d "$HOME/.config/systemd/user/queue-broker.service.d" && -w "$HOME/.config/systemd/user/queue-broker.service.d" ]]; then echo dropins=yes; else echo dropins=no; fi
+          if [[ -L "$HOME/.local/bin/fleet" ]]; then echo fleet-link=yes; else echo fleet-link=no; fi
+          if [[ -x "$out/bin/fleet" ]]; then
+            echo build=ready
+            sha256sum "$out/bin/fleet" | cut -c1-64
+            if LC_ALL=C grep -aFq 'is not on the design scale' "$out/bin/fleet"; then echo candidate=stale; else echo candidate=current; fi
+          elif systemctl --user is-active --quiet "$build"; then
+            echo build=running
+          elif systemctl --user is-failed --quiet "$build"; then
+            echo build=failed
+            echo "exit-code=$(systemctl --user show "$build" -p ExecMainStatus --value)"
+            journalctl --user -u "$build" -n 120 --no-pager 2>/dev/null | grep -oE 'error\[E[0-9]{4}\]|No space left on device|failed to build|No such file or directory|unknown option|HTTP error [0-9]{3}|out of memory|cannot find|not found|Permission denied' | sort -u
+          elif [[ -e "$HOME/d1-move/HOLD-BROKER" ]] || ! systemctl --user is-active --quiet "$unit"; then
+            echo build=hold
+          elif [[ ! -x "$HOME/tools/fleet-build-lock" ]] || ! command -v nix >/dev/null; then
+            echo build=tools-missing
+          elif ! git -C "$root" cat-file -e "$rev^{commit}" 2>/dev/null; then
+            echo build=revision-missing
+          elif [[ $(df -Pk /nix | awk 'END {print $4}') -lt 20971520 ]]; then
+            echo build=low-space
+          elif [[ "$(sha256sum "/proc/$pid/exe" | cut -c1-64)" != b53e707c515c1cc118b6d4bd66c816f0a589518b73bba4e0379be9d28df0f711 ]]; then
+            echo build=runtime-changed
+          elif systemd-run --user --unit="$build" --property=RuntimeMaxSec=2700 --property=Nice=10 --setenv=PATH="$PATH" "$HOME/tools/fleet-build-lock" nix build --no-write-lock-file --max-jobs 1 --cores 2 "git+file://$root?rev=$rev&allRefs=1#fleet" -o "$out" >/dev/null 2>&1; then
+            echo build=started
+          else
+            echo build=unavailable
+          fi
+          export PATH="$HOME/.local/bin:$PATH"
+          if git -C "$root" cat-file -e "$rev:scripts/fleet/queue_state_parity.py" 2>/dev/null; then
+            export REFRESH_SQL="SELECT count(*),coalesce(max(unixepoch(created_at)),0),coalesce(sum(unixepoch(created_at)>=unixepoch()-2400),0) FROM events WHERE worker_id='fleet-fetcher' AND kind='snapshot_refresh'"
+            git -C "$root" show "$rev:scripts/fleet/queue_state_parity.py" | python3 -I -c '
+          import runpy, sys, tempfile
+          with tempfile.NamedTemporaryFile(suffix=".py") as source:
+              source.write(sys.stdin.buffer.read())
+              source.flush()
+              q = runpy.run_path(source.name)
+          try:
+              import os
+              sql = os.environ["REFRESH_SQL"]
+              token = q["_fetch_secret"](q["TURSO_TOKEN_SECRET"])
+              row, = q["_read_turso"](sql, token)
+              print("legacy-events=%d latest=%d recent=%d" % tuple(map(int, row)), flush=True)
+          except Exception:
+              print("legacy-read=unavailable", flush=True)
+          try:
+              result = q["build_report"]()
+              for name in ("task_identity", "lease_identity", "ledger_identity"):
+                  for key,value in (result[name] or {}).items():
+                      if type(value) is int:
+                          print(name+"_"+key+"="+str(value))
+              for row in result["comparison"]:
+                  if row["d1_count"] is not None and row["turso_count"] is not None:
+                      print("counts_"+row["table"]+"=%d,%d" % (row["d1_count"],row["turso_count"]))
+          except Exception:
+              print("comparison=unavailable")
+          ' 2>/dev/null
+          fi
           echo queue-probe=end
           SH
           )
-          result=$(timeout 90 fleet commander exec --timeout 45 -- bash -c "$probe" </dev/null 2>&1) || {
+          result=$(timeout 195 fleet commander exec --timeout 150 -- bash -c "$probe" </dev/null 2>&1) || {
             rc=$?
             case "${result,,}" in
               *unrecognized*|*unknown*command*|*unexpected*argument*|*usage:*) reason=client ;;
@@ -73,5 +126,5 @@ jobs:
             echo "::error::Fleet commander seat check failed ($rc, $reason)"
             exit 1
           }
-          grep -Ex '(queue-probe=(start|end)|[0-9a-f]{64}|(native-health|gateway|managed-start|nix|stale-scale|door-switch|current-link|migration-hold)=(yes|no)|service=(active|inactive|failed|activating|unknown))' <<<"$result"
+          grep -Ex '(queue-probe=(start|end)|legacy-events=[0-9]+ latest=[0-9]+ recent=[0-9]+|(comparison|legacy-read)=unavailable|(task_identity|lease_identity|ledger_identity|counts)_[a-z_0-9]+=[0-9]+(,[0-9]+)?|candidate=(current|stale)|build=[a-z-]+|exit-code=[0-9]+|error\[E[0-9]{4}\]|No space left on device|failed to build|No such file or directory|unknown option|HTTP error [0-9]{3}|out of memory|cannot find|not found|Permission denied|[0-9a-f]{64}|(dropins|fleet-link|native-health|gateway|managed-start|nix|stale-scale|door-switch|current-link|migration-hold)=(yes|no)|service=(active|inactive|failed|activating|unknown))' <<<"$result"
           grep -Fxq 'queue-probe=end' <<<"$result"
