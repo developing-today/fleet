@@ -102,4 +102,13 @@ if TARGET_REPO="fleet-test/checkout" TARGET_REF="" TARGET_DIR="../escape" CHECKO
   fail "checkout accepted a TARGET_DIR escaping the workspace"
 fi
 
+mkdir -p "$work/abs-target"
+printf 'marker\n' >"$work/abs-target/marker"
+if TARGET_REPO="fleet-test/checkout" TARGET_REF="" TARGET_DIR="$work/abs-target" CHECKOUT_TOKEN="" \
+  FLEET_CHECKOUT_REMOTE_URL="$remote" bash "$checkout" >"$work/abs.out" 2>&1; then
+  fail "checkout accepted an absolute TARGET_DIR"
+fi
+[ -f "$work/abs-target/marker" ] ||
+  fail "absolute TARGET_DIR was removed before being refused"
+
 echo "PASS: fleet-target-checkout checks out branch/tag/SHA/default refs and surfaces fetch errors"
