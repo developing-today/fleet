@@ -60,6 +60,15 @@ name: sync-forks (push main out to every fork)
 #                    the App/ruleset bypass to that fork.
 #   unclassified   — anything else, including a failed compare.
 #                    Follow-up: human/agent pass on the raw error.
+#   current        — not a failure at all: the compare shows the
+#                    fork already contains upstream main (ahead=0:
+#                    identical, or fork-local commits on top), so
+#                    there was nothing to sync. merge-upstream
+#                    still refuses some of these with the generic
+#                    error (2026-12-24: 24 of 26 listed forks in
+#                    code#30500/#30501 were identical, one more was
+#                    42 local commits ahead) — those count as
+#                    already-current, never as failures.
 #
 # This file only ever acts in dezren39/fleet itself (the job-level
 # guard below): the forks receive this file through their sync,
@@ -125,7 +134,14 @@ jobs:
             ahead=$(printf '%s' "$cmp" | jq -r '.ahead_by // 0')
             behind=$(printf '%s' "$cmp" | jq -r '.behind_by // 0')
             wf=$(printf '%s' "$cmp" | jq -r '[.files[]?.filename | select(startswith(".github/workflows/"))] | length')
-            if [ "$status" = "diverged" ]; then
+            if [ "$ahead" -eq 0 ]; then
+              # ahead_by counts upstream commits the fork lacks.
+              # Zero means the fork already contains upstream main
+              # (identical, or local commits on top): nothing to
+              # sync, so the merge-upstream refusal is not a
+              # failure. See the header comment (code#30500).
+              echo "current — fork already contains upstream main (compare status=$status ahead=0 behind=$behind); nothing to sync"
+            elif [ "$status" = "diverged" ]; then
               echo "diverged — fork carries $behind local commit(s) and lacks $ahead upstream commit(s); follow-up: manual merge PR resolving fork-local deltas against upstream"
             elif [ "$wf" -gt 0 ]; then
               echo "workflow-delta — upstream delta touches .github/workflows/ ($wf file(s)), which a classic PAT merge-upstream refuses; follow-up: App-driven daily pull (sync-upstream.yml) converges it, or extend the App/ruleset bypass to this fork"
@@ -148,8 +164,16 @@ jobs:
               msg=$(printf '%s' "$out" | jq -r '.message // empty' 2>/dev/null || true)
               [ -n "$msg" ] || msg=$(printf '%s' "$out" | head -c 300)
               cls=$(classify_fork "$fork")
-              echo "$fork — $msg — class: $cls" >> "$failed"
-              echo "FAILED   $fork — $msg — class: $cls"
+              case "$cls" in
+                current\ —*)
+                  echo "$fork" >> "$current"
+                  echo "CURRENT  $fork (merge-upstream refused, but $cls)"
+                  ;;
+                *)
+                  echo "$fork — $msg — class: $cls" >> "$failed"
+                  echo "FAILED   $fork — $msg — class: $cls"
+                  ;;
+              esac
             fi
           done
 

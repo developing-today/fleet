@@ -38,4 +38,18 @@ done
 grep -Fq "follow-up:" "$f" ||
   fail "each class must record its follow-up path (#16626)"
 
+# A fork that already contains upstream main (compare ahead=0:
+# identical or local commits on top) has nothing to sync, so a
+# merge-upstream refusal there must count as already-current, not
+# as a failure (developing-today/code#30500/#30501: 24 identical
+# forks plus one 42-ahead fork filed as sync failures).
+grep -Fq '[ "$ahead" -eq 0 ]' "$f" ||
+  fail "classification must treat compare ahead=0 as already-current (#30500)"
+
+grep -Fq "current — fork already contains upstream main" "$f" ||
+  fail "the already-current class must be named in sync-forks.yml (#30500)"
+
+grep -Fq 'CURRENT  $fork (merge-upstream refused' "$f" ||
+  fail "already-current forks must land on the current list, not the failure list (#30500)"
+
 echo "sync-forks.test.sh: ok"
