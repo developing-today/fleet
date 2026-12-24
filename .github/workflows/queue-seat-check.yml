@@ -51,8 +51,24 @@ jobs:
           echo queue-probe=end
           SH
           )
-          result=$(timeout 90 fleet laptop exec --form "$FORM" -- bash -c "$probe" 2>&1) || {
-            echo "::error::Fleet $FORM seat check failed"
+          case "$FORM" in
+            T1) client=commander ;;
+            T2) client=http ;;
+            *) exit 2 ;;
+          esac
+          result=$(timeout 90 fleet "$client" exec --timeout 45 -- bash -c "$probe" </dev/null 2>&1) || {
+            rc=$?
+            case "${result,,}" in
+              *unrecognized*|*unknown*command*|*unexpected*argument*|*usage:*) reason=client ;;
+              *401*|*403*|*unauthorized*|*forbidden*) reason=authorization ;;
+              *502*|*503*|*504*|*530*|*1033*) reason=gateway ;;
+              *refused*|*guard*) reason=refused ;;
+              *timeout*|*timed*out*) reason=timeout ;;
+              *transport*|*connect*|*resolve*) reason=transport ;;
+              *token*) reason=credential ;;
+              *) reason=unclassified ;;
+            esac
+            echo "::error::Fleet $FORM seat check failed ($rc, $reason)"
             exit 1
           }
           grep -Ex '(queue-probe=(start|end)|broker-seat=(yes|no)|fetch-code=(missing|current)|targeted-recheck=(yes|no)|(git-pull.timer|fleet-fetch.timer|fleet-fetch.service)=(active|inactive|failed|activating|unknown))' <<<"$result"
