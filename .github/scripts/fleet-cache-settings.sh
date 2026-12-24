@@ -50,6 +50,30 @@ runner_os="${RUNNER_OS:-Linux}"
 extra_cache_paths="${EXTRA_CACHE_PATHS:-}"
 extra_restore_keys="${EXTRA_RESTORE_KEYS:-}"
 
+# key= is written as a single GITHUB_OUTPUT line and paths/restore_keys
+# use fixed heredoc delimiters, so control characters in the prefix/OS
+# or a delimiter line in the extras would inject extra outputs.
+for value in "$cache_prefix" "$runner_os"; do
+  case "$value" in
+  *[[:cntrl:]]*)
+    echo "CACHE_PREFIX and RUNNER_OS must not contain control characters" >&2
+    exit 2
+    ;;
+  esac
+done
+case $'\n'"$extra_cache_paths"$'\n' in
+*$'\n'FLEET_CACHE_PATHS$'\n'*)
+  echo "EXTRA_CACHE_PATHS must not contain the FLEET_CACHE_PATHS delimiter line" >&2
+  exit 2
+  ;;
+esac
+case $'\n'"$extra_restore_keys"$'\n' in
+*$'\n'FLEET_CACHE_KEYS$'\n'*)
+  echo "EXTRA_RESTORE_KEYS must not contain the FLEET_CACHE_KEYS delimiter line" >&2
+  exit 2
+  ;;
+esac
+
 cache_root="${FLEET_CACHE_ROOT:-${GITHUB_WORKSPACE:-$PWD}/.fleet/cache}"
 cargo_home="$cache_root/cargo"
 cargo_target="$cache_root/cargo-target"

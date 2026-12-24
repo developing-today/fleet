@@ -113,4 +113,16 @@ if grep -Fq 'dependency_hash}-${target_ref}' "$action"; then
   fail "fleet-command action still appends the target ref to the cache key"
 fi
 
+if TARGET_DIR="$fixture_a" CACHE_PREFIX="$(printf 'x\ninjected=1')" RUNNER_OS="Linux" \
+  FLEET_CACHE_ROOT="$work/cache-root" GITHUB_ENV="$work/bad.env" GITHUB_OUTPUT="$work/bad.out" \
+  bash "$settings" >/dev/null 2>&1; then
+  fail "settings accepted a newline in CACHE_PREFIX (GITHUB_OUTPUT injection)"
+fi
+if TARGET_DIR="$fixture_a" CACHE_PREFIX="fleet-deps-v1" RUNNER_OS="Linux" \
+  EXTRA_CACHE_PATHS="$(printf 'a\nFLEET_CACHE_PATHS\ninjected=1')" \
+  FLEET_CACHE_ROOT="$work/cache-root" GITHUB_ENV="$work/bad2.env" GITHUB_OUTPUT="$work/bad2.out" \
+  bash "$settings" >/dev/null 2>&1; then
+  fail "settings accepted the heredoc delimiter inside EXTRA_CACHE_PATHS"
+fi
+
 echo "PASS: fleet cache keys name dependency sets (bun.lock included), never refs"
