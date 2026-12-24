@@ -14,17 +14,28 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
-      LAPTOP_TIERS: t1
+      FLEET_INSTALL_BINARY: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install checksummed Fleet client
         run: bash .github/scripts/fleet-install-binary.sh
-      - name: Provision commander
+      - name: Provision the preferred enrolled tier
         env:
-          DESKTOP_COMMANDER_MACHINE_BEARER: ${{ secrets.DESKTOP_COMMANDER_MACHINE_BEARER }}
-        run: bash .github/scripts/fleet-tier-provision.sh
+          COMMANDER_MACHINE_BEARER: ${{ secrets.DESKTOP_COMMANDER_MACHINE_BEARER }}
+          LAPTOP_AGENT_TOKEN: ${{ secrets.LAPTOP_AGENT_TOKEN }}
+        run: |
+          if [[ -n "$COMMANDER_MACHINE_BEARER" ]]; then
+            export LAPTOP_TIERS=t1
+          elif [[ -n "$LAPTOP_AGENT_TOKEN" ]]; then
+            export LAPTOP_TIERS=t2
+          else
+            echo "::error::Neither commander nor laptop agent is enrolled"
+            exit 1
+          fi
+          bash .github/scripts/fleet-tier-provision.sh
+          echo "FORM=${LAPTOP_TIERS^^}" >> "$GITHUB_ENV"
       - name: Inspect queue services without reading credentials or task payloads
         shell: bash
         run: |
@@ -40,8 +51,8 @@ jobs:
           echo queue-probe=end
           SH
           )
-          result=$(timeout 90 fleet laptop exec --form T1 -- bash -c "$probe" 2>&1) || {
-            echo "::error::Fleet T1 seat check failed"
+          result=$(timeout 90 fleet laptop exec --form "$FORM" -- bash -c "$probe" 2>&1) || {
+            echo "::error::Fleet $FORM seat check failed"
             exit 1
           }
           grep -Ex '(queue-probe=(start|end)|broker-seat=(yes|no)|fetch-code=(missing|current)|targeted-recheck=(yes|no)|(git-pull.timer|fleet-fetch.timer|fleet-fetch.service)=(active|inactive|failed|activating|unknown))' <<<"$result"
