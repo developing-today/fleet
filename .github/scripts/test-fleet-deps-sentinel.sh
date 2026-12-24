@@ -33,6 +33,18 @@ run_sentinel "$healthy"
 [ -f "$healthy/node_modules/zod/index.js" ] ||
   fail "healthy node_modules was discarded"
 
+alt_entry="$work/alt-entry"
+mkdir -p "$alt_entry/node_modules/pkg"
+printf '# bun lockfile v1\n' >"$alt_entry/bun.lock"
+# First candidates missing, a later alternative present: entry fields
+# are alternatives, so this restore is healthy and must be kept.
+printf '{"name":"pkg","exports":{".":{"import":"./esm.mjs","require":"./cjs.cjs"}},"main":"missing.js"}\n' \
+  >"$alt_entry/node_modules/pkg/package.json"
+printf 'module.exports = {};\n' >"$alt_entry/node_modules/pkg/cjs.cjs"
+run_sentinel "$alt_entry"
+[ -f "$alt_entry/node_modules/pkg/cjs.cjs" ] ||
+  fail "node_modules with a present alternative entry was discarded"
+
 torn_entry="$work/torn-entry"
 mkdir -p "$torn_entry/node_modules/zod"
 printf '# bun lockfile v1\n' >"$torn_entry/bun.lock"
