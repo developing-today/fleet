@@ -11,7 +11,7 @@ permissions:
 jobs:
   seat:
     if: github.ref == 'refs/heads/main' && github.repository == 'dezren39/fleet'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     env:
       FLEET_INSTALL_BINARY: "1"
