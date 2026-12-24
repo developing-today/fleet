@@ -58,7 +58,7 @@ fail() {
 # The target directory is removed and recreated; refuse anything that
 # could escape the workspace.
 case "$target_dir" in
-"" | "." | "/" | *".."*) fail "TARGET_DIR must be a plain relative directory (got '$target_dir')" 2 ;;
+"" | "." | /* | *".."*) fail "TARGET_DIR must be a plain relative directory (got '$target_dir')" 2 ;;
 esac
 
 remote_url="${FLEET_CHECKOUT_REMOTE_URL:-https://github.com/${repo}.git}"
