@@ -86,14 +86,18 @@ def check(pkg_dir):
         pkg = json.loads(manifest.read_text())
     except (OSError, ValueError):
         return "unparseable package.json"
-    for candidate in entry_candidates(pkg):
-        rel = candidate.lstrip("./")
+    candidates = list(entry_candidates(pkg))
+    for candidate in candidates:
+        # Strip only a leading "./" — lstrip("./") would also mangle
+        # "../x" into "x" and ".hidden" into "hidden".
+        rel = candidate[2:] if candidate.startswith("./") else candidate
         if not rel or rel.endswith("/"):
             continue
         if (pkg_dir / rel).is_file():
             return None
-        return f"entry {candidate} not on disk"
-    return None
+    # Torn only when NO candidate entry exists: exports conditions and
+    # module/main/index.js are alternatives, not a checklist.
+    return "no entry candidate on disk (" + ", ".join(candidates) + ")"
 
 torn = []
 checked = 0
