@@ -222,7 +222,7 @@ jobs:
     runs-on: ${{ needs.normalize.outputs.runner == 'blacksmith' && 'blacksmith-4vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
     timeout-minutes: ${{ fromJSON(needs.normalize.outputs.timeout_minutes) }}
     container:
-      image: ${{ inputs.container_image != '' && inputs.container_image || 'ghcr.io/dezren39/fleet-build:full' }}
+      image: ${{ inputs.container_image != '' && inputs.container_image || 'ghcr.io/developing-today/fleet-build:full' }}
       options: --user root
     steps:
       - name: Check out the Fleet runner repository

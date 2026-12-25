@@ -15,7 +15,7 @@ jobs:
     # image's default user (vscode) cannot write the runner's
     # file-command dir and checkout dies with EACCES.
     container:
-      image: ghcr.io/dezren39/fleet-build:full
+      image: ghcr.io/developing-today/fleet-build:full
       options: --user root
     steps:
       - uses: actions/checkout@v4

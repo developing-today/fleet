@@ -33,8 +33,8 @@ name: fleet-build variant (gated pin-fresh)
 #      open), a later pass comments the recovery. No duplicates.
 #
 # The legs' tool container is the plain pipeline's published
-# ghcr.io/dezren39/fleet-build:base — the tool image is not the
-# product; the product of this workflow is the org image + pins.
+# ghcr.io/developing-today/fleet-build:base — since fleet#182 every
+# consumer, these legs included, pulls the org image.
 
 on:
   schedule:
@@ -100,7 +100,7 @@ jobs:
       matrix:
         repo: [code, opencode, openchamber, nix, zettel]
     container:
-      image: ghcr.io/dezren39/fleet-build:base
+      image: ghcr.io/developing-today/fleet-build:base
       options: --user root
     steps:
       - uses: actions/checkout@v7

@@ -4,14 +4,17 @@ One image, three jobs:
 
 | Use | How |
 |---|---|
-| **GitHub Actions builds/tests** (any repo, either owner) | `container: ghcr.io/dezren39/fleet-build:full` on a job (see `examples/`) |
+| **GitHub Actions builds/tests** (any repo, either owner) | `container: ghcr.io/developing-today/fleet-build:full` on a job (see `examples/`) |
 | **Codespaces** for dezren39/fleet | `.devcontainer/devcontainer.json` names this image — see below |
-| **Local / laptop** | `docker run --rm -it ghcr.io/dezren39/fleet-build:full bash` (or podman) |
+| **Local / laptop** | `docker run --rm -it ghcr.io/developing-today/fleet-build:full bash` (or podman) |
 
 Published by `.github/workflows/fleet-build-container.yml` in this repo:
 on pushes to main that touch `containers/fleet-build/**`, weekly
 (Mondays 06:00 UTC), and on manual dispatch — where **Fresh build**
-rebuilds with no layer cache (the "maybe a fresh build" knob).
+rebuilds with no layer cache (the "maybe a fresh build" knob). Every
+publish goes to BOTH `ghcr.io/developing-today/fleet-build` (the
+package consumers point at) and `ghcr.io/dezren39/fleet-build`
+(kept publishing; nothing consumes it) — fleet#182.
 
 ## Tags
 
@@ -66,7 +69,7 @@ A devcontainer does not have to build a Dockerfile — it can name a
 prebuilt image. This repo's `.devcontainer/devcontainer.json` does:
 
 ```json
-{ "image": "ghcr.io/dezren39/fleet-build:latest", "...": "the rest unchanged" }
+{ "image": "ghcr.io/developing-today/fleet-build:latest", "...": "the rest unchanged" }
 ```
 
 Codespaces then *pulls* the image instead of building, so a codespace
@@ -83,16 +86,19 @@ Notes:
   `image` line back to a `build` block and Codespaces builds locally
   again, exactly as before.
 - Any *other* repo can do the same — a developing-today repo can name
-  `ghcr.io/dezren39/fleet-build:full` in its own devcontainer.json and
-  get a codespace with the warmed shells, under its own ownership.
+  `ghcr.io/developing-today/fleet-build:full` in its own
+  devcontainer.json and get a codespace with the warmed shells,
+  under its own ownership.
   (Org repos still can't use Codespaces *prebuilds/settings* on the
   Free org plan — that's a plan limit, not an image limit.)
 
 ## Using it for builds/tests in BOTH owners
 
-The image is a **public GHCR package under dezren39**. A job container
-reference is just an image name — the consuming repo's owner doesn't
-matter. The same workflow snippet works verbatim in `dezren39/darwin-nix`,
+The image is a **public GHCR package under developing-today** (a
+dezren39 package of the same name keeps publishing, but nothing
+consumes it — fleet#182). A job container reference is just an image
+name — the consuming repo's owner doesn't matter. The same workflow
+snippet works verbatim in `dezren39/darwin-nix`,
 `developing-today/code`, `developing-today/opencode`, etc.
 (`examples/gha-job-container.yml`):
 
@@ -100,7 +106,7 @@ matter. The same workflow snippet works verbatim in `dezren39/darwin-nix`,
 jobs:
   test:
     runs-on: ubuntu-24.04
-    container: ghcr.io/dezren39/fleet-build:full
+    container: ghcr.io/developing-today/fleet-build:full
     steps:
       - uses: actions/checkout@v4
       - run: nix develop --command make test   # or go test ./... etc.
@@ -124,12 +130,12 @@ Container-job specifics worth knowing:
   owning account's concurrency (40 personal / 20 org) and the 6-hour
   job cap still applies. What the image buys is *zero setup time and a
   known toolchain*, not extra capacity.
-- There is also a mirror publish for the org namespace —
-  `ghcr.io/developing-today/fleet-build` — built by a workflow in
-  developing-today/code from this same Containerfile, for repos that
-  prefer an org-owned package. Prefer the dezren39 package (it's the
-  canonical build the smoke test verifies); the mirror is a re-tag of
-  the same source.
+- The org package is the canonical one: the publish pipeline in
+  this repo builds once and pushes every tag to both namespaces,
+  and the pipeline's smoke job verifies the ORG image. (Before
+  fleet#182 the org package was refreshed only by the gated variant
+  pipeline while consumers already pointed at it — the split-brain
+  this section used to describe as a "mirror".)
 
 ## What's inside (base)
 

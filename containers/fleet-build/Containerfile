@@ -18,15 +18,16 @@
 #         files; see the publish workflow).
 #
 # Codespaces: .devcontainer/devcontainer.json points at the published
-# :latest image ("image": "ghcr.io/dezren39/fleet-build:latest") — a
-# codespace then starts by pulling this image instead of building the
-# old .devcontainer/Dockerfile. That Dockerfile is kept as the fallback.
+# :latest image ("image": "ghcr.io/developing-today/fleet-build:latest")
+# — a codespace then starts by pulling this image instead of building
+# the old .devcontainer/Dockerfile. That Dockerfile is kept as the
+# fallback.
 #
 # GHA: any repo in dezren39 or developing-today can run a job in it:
 #   jobs:
 #     build:
 #       runs-on: ubuntu-24.04
-#       container: ghcr.io/dezren39/fleet-build:full
+#       container: ghcr.io/developing-today/fleet-build:full
 # See containers/fleet-build/README.md and examples/.
 
 # ---------- pins (bump deliberately, in a PR, never by a lock update) ----

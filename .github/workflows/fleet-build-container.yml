@@ -1,11 +1,19 @@
 name: fleet-build container
 
-# Builds and publishes ghcr.io/dezren39/fleet-build — the fleet's shared
-# build/test image. Used as:
+# Builds and publishes the fleet's shared build/test image to BOTH
+# ghcr.io/developing-today/fleet-build and ghcr.io/dezren39/fleet-build
+# (Drew, 2026-12-25; fleet#182). Every consumer points at the
+# developing-today package; the dezren39 package keeps publishing but
+# nothing consumes it. Used as:
 #   * a GitHub Actions job container (jobs.<job>.container) by repos in
 #     BOTH dezren39 and developing-today — the package is public, the
 #     namespace of the consuming repo does not matter;
 #   * the Codespaces image for this repo (.devcontainer points at it).
+#
+# The org-namespace pushes authenticate with the classic PAT in
+# GHCR_ORG_PAT (GHCR registry auth does not accept fine-grained PATs
+# or another repo's GITHUB_TOKEN); the dezren39 pushes keep using
+# GITHUB_TOKEN, and the layer cache stays in the dezren39 package.
 #
 # Pipeline (v3, 2026-11-02): base image -> per-repo warm-export jobs
 # -> :full. The warmed Nix store is realised in NORMAL job containers,
@@ -51,7 +59,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build + push :latest / :base
+      - name: Build + push :latest / :base (dezren39)
         uses: docker/build-push-action@v7
         with:
           context: containers/fleet-build
@@ -65,6 +73,28 @@ jobs:
           no-cache: ${{ inputs.fresh_build == true }}
           cache-from: type=registry,ref=ghcr.io/dezren39/fleet-build:buildcache-base
           cache-to: type=registry,ref=ghcr.io/dezren39/fleet-build:buildcache-base,mode=max
+      # The same build, pushed to the org namespace consumers actually
+      # pull (fleet#182). No cache-to: the layer cache lives in the
+      # dezren39 package and was already written by the step above.
+      - name: Log in to GHCR (org namespace — classic PAT)
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: dezren39
+          password: ${{ secrets.GHCR_ORG_PAT }}
+      - name: Build + push :latest / :base (developing-today)
+        uses: docker/build-push-action@v7
+        with:
+          context: containers/fleet-build
+          file: containers/fleet-build/Containerfile
+          target: base
+          push: true
+          tags: |
+            ghcr.io/developing-today/fleet-build:latest
+            ghcr.io/developing-today/fleet-build:base
+            ghcr.io/developing-today/fleet-build:sha-${{ github.sha }}
+          no-cache: ${{ inputs.fresh_build == true }}
+          cache-from: type=registry,ref=ghcr.io/dezren39/fleet-build:buildcache-base
 
   warm-export:
     needs: build-base
@@ -79,7 +109,10 @@ jobs:
     # file-command dir (EACCES, run 41519078473). Steps here are
     # written for root anyway (see export.sh).
     container:
-      image: ghcr.io/dezren39/fleet-build:base
+      # The org image (fleet#182): build-base above has just published
+      # this run's :base to developing-today, so the legs warm against
+      # — and prove — the image consumers actually pull.
+      image: ghcr.io/developing-today/fleet-build:base
       options: --user root
     # Optional repos must not fail the publish. Their export step is
     # continue-on-error below; this job itself never fails on them
@@ -215,7 +248,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build + push :full (imports the nar cache)
+      - name: Build + push :full (imports the nar cache; dezren39)
         uses: docker/build-push-action@v7
         with:
           context: containers/fleet-build
@@ -227,6 +260,25 @@ jobs:
             ghcr.io/dezren39/fleet-build:full-sha-${{ github.sha }}
           cache-from: type=registry,ref=ghcr.io/dezren39/fleet-build:buildcache-full
           cache-to: type=registry,ref=ghcr.io/dezren39/fleet-build:buildcache-full,mode=max
+      # The same build, pushed to the org namespace consumers actually
+      # pull (fleet#182). No cache-to, as in build-base.
+      - name: Log in to GHCR (org namespace — classic PAT)
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: dezren39
+          password: ${{ secrets.GHCR_ORG_PAT }}
+      - name: Build + push :full (imports the nar cache; developing-today)
+        uses: docker/build-push-action@v7
+        with:
+          context: containers/fleet-build
+          file: containers/fleet-build/Containerfile
+          target: full
+          push: true
+          tags: |
+            ghcr.io/developing-today/fleet-build:full
+            ghcr.io/developing-today/fleet-build:full-sha-${{ github.sha }}
+          cache-from: type=registry,ref=ghcr.io/dezren39/fleet-build:buildcache-full
 
   smoke:
     # Prove the published image actually works as a GHA job container —
@@ -241,7 +293,8 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     container:
-      image: ghcr.io/dezren39/fleet-build:full
+      # Smoke the ORG image (fleet#182): the one consumers pull.
+      image: ghcr.io/developing-today/fleet-build:full
       options: --user root
     steps:
       - name: Toolchain check inside the published container
