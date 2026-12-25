@@ -15,7 +15,9 @@ rebuilds with no layer cache (the "maybe a fresh build" knob).
 
 ## Tags
 
-- `:latest` / `:base` — OS tools + pinned Nix + pinned Go. Small, fast to pull.
+- `:latest` / `:base` — OS tools + pinned Nix + pinned Go + pinned Rust
+  + pinned bun + pinned Temurin JDK 17 / Gradle / Android SDK (so the
+  id Launchpad Android gradle tasks run in this venue too). Small, fast to pull.
 - `:full` — base **plus every fleet repo's default Nix dev shell realised
   into the image's `/nix` store** (code, opencode, openchamber required;
   nix, zettel best-effort). Jobs start with their toolchains already

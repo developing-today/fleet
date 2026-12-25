@@ -2,7 +2,8 @@
 #
 # Two targets:
 #   base  (published as :latest / :base) — OS tools + pinned Nix + pinned Go
-#         + pinned Rust (rustup) + pinned bun, and a Nix setup that can
+#         + pinned Rust (rustup) + pinned bun + pinned JDK/Gradle/Android
+#         SDK, and a Nix setup that can
 #         build as ANY user (nixbld build users + a system nix.conf, so
 #         root-run job containers work out of the box — code#13159,
 #         code#13331). Everything is installed from upstream binaries /
@@ -33,6 +34,10 @@ ARG NIX_VERSION=2.35.4
 ARG GO_VERSION=1.25.14
 ARG RUST_TOOLCHAIN=1.99.1
 ARG BUN_VERSION=1.4.5
+ARG JDK_VERSION=17.0.13+11
+ARG GRADLE_VERSION=8.11.1
+ARG GRADLE_SHA256=f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6
+ARG ANDROID_CMDLINE_TOOLS_VERSION=11076708
 
 # ============================ base =====================================
 FROM mcr.microsoft.com/devcontainers/base:ubuntu-24.04 AS base
@@ -40,6 +45,10 @@ ARG NIX_VERSION
 ARG GO_VERSION
 ARG RUST_TOOLCHAIN
 ARG BUN_VERSION
+ARG JDK_VERSION
+ARG GRADLE_VERSION
+ARG GRADLE_SHA256
+ARG ANDROID_CMDLINE_TOOLS_VERSION
 
 USER root
 RUN apt-get update \
@@ -127,6 +136,37 @@ RUN curl -fsSL "https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERS
  && ln -s bun /usr/local/bin/bunx \
  && rm -rf /tmp/bun /tmp/bun.zip
 ENV PATH="/usr/local/cargo/bin:/home/vscode/.nix-profile/bin:/usr/local/go/bin:${PATH}"
+
+# Pinned Temurin JDK + Gradle + Android SDK: the id Launchpad Android
+# tests (code#31183) could previously only run on the ubuntu-24.04
+# hosted runners (setup-java + the runner's preinstalled SDK), which
+# left 54 patch series verification-blocked in the normal fleet
+# venue. Baking the toolchain into base lets the fleet-exec/org-run
+# venue run the launchpad gradle tasks too. Pins mirror code's
+# .github/workflows/id-launchpad-android-tests.yml exactly: Temurin
+# 17 (setup-java temurin 17), Gradle 8.11.1 under the same sha256,
+# cmdline-tools 11076708, platforms;android-35 + build-tools;34.0.0
+# + platform-tools. World-writable like the Rust install above: job
+# containers run as root, Codespaces as vscode.
+ENV JAVA_HOME=/usr/local/jdk-17 ANDROID_HOME=/usr/local/android-sdk
+RUN curl -fsSL "https://api.adoptium.net/v3/binary/version/jdk-${JDK_VERSION}/linux/x64/jdk/hotspot/normal/eclipse" -o /tmp/jdk.tgz \
+ && mkdir -p /usr/local/jdk-17 \
+ && tar -C /usr/local/jdk-17 --strip-components=1 -xzf /tmp/jdk.tgz \
+ && rm /tmp/jdk.tgz
+RUN curl -fsSL "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" -o /tmp/gradle.zip \
+ && echo "${GRADLE_SHA256}  /tmp/gradle.zip" | sha256sum -c - \
+ && unzip -qo /tmp/gradle.zip -d /usr/local \
+ && ln -s "/usr/local/gradle-${GRADLE_VERSION}" /usr/local/gradle \
+ && rm /tmp/gradle.zip
+RUN curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_CMDLINE_TOOLS_VERSION}_latest.zip" -o /tmp/cmdtools.zip \
+ && mkdir -p /usr/local/android-sdk/cmdline-tools \
+ && unzip -qo /tmp/cmdtools.zip -d /usr/local/android-sdk/cmdline-tools \
+ && mv /usr/local/android-sdk/cmdline-tools/cmdline-tools /usr/local/android-sdk/cmdline-tools/latest \
+ && rm /tmp/cmdtools.zip \
+ && yes | /usr/local/android-sdk/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null \
+ && /usr/local/android-sdk/cmdline-tools/latest/bin/sdkmanager "platforms;android-35" "build-tools;34.0.0" "platform-tools" \
+ && chmod -R a+rwX /usr/local/jdk-17 "/usr/local/gradle-${GRADLE_VERSION}" /usr/local/android-sdk
+ENV PATH="/usr/local/jdk-17/bin:/usr/local/gradle/bin:/usr/local/android-sdk/cmdline-tools/latest/bin:/usr/local/android-sdk/platform-tools:${PATH}"
 USER vscode
 WORKDIR /home/vscode
 
