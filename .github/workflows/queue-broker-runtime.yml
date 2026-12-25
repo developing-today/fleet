@@ -26,7 +26,14 @@ jobs:
           COMMANDER_MACHINE_BEARER: ${{ secrets.DESKTOP_COMMANDER_MACHINE_BEARER }}
           LAPTOP_TIERS: t1
         run: bash .github/scripts/fleet-tier-provision.sh
-      - name: Inspect runtime and stage the pinned broker candidate without activation
+      - name: Identify available Fleet builds
+        run: |
+          curl -fsS 'https://api.github.com/repos/developing-today/code/releases?per_page=100' |
+            jq -r '[.[] | select(.draft == false)
+              | select(any(.assets[]; .name=="fleet-x86_64-linux-musl"))
+              | [.tag_name,.published_at,(.assets[]|select(.name=="fleet-x86_64-linux-musl")|.digest)]
+              | @tsv][:4][]' | grep -E '^[a-zA-Z0-9/._-]+[[:space:]][0-9TZ:-]+[[:space:]]sha256:[0-9a-f]{64}' || echo 'No matching release metadata'
+      - name: Check the running broker and staged build without querying retired stores
         shell: bash
         run: |
           set -euo pipefail
@@ -62,52 +69,23 @@ jobs:
           elif systemctl --user is-failed --quiet "$build"; then
             echo build=failed
             echo "exit-code=$(systemctl --user show "$build" -p ExecMainStatus --value)"
-            journalctl --user -u "$build" -n 120 --no-pager 2>/dev/null | grep -oE 'error\[E[0-9]{4}\]|No space left on device|failed to build|No such file or directory|unknown option|HTTP error [0-9]{3}|out of memory|cannot find|not found|Permission denied' | sort -u
-          elif [[ -e "$HOME/d1-move/HOLD-BROKER" ]] || ! systemctl --user is-active --quiet "$unit"; then
-            echo build=hold
-          elif [[ ! -x "$HOME/tools/fleet-build-lock" ]] || ! command -v nix >/dev/null; then
-            echo build=tools-missing
-          elif ! git -C "$root" cat-file -e "$rev^{commit}" 2>/dev/null; then
-            echo build=revision-missing
-          elif [[ $(df -Pk /nix | awk 'END {print $4}') -lt 20971520 ]]; then
-            echo build=low-space
-          elif [[ "$(sha256sum "/proc/$pid/exe" | cut -c1-64)" != b53e707c515c1cc118b6d4bd66c816f0a589518b73bba4e0379be9d28df0f711 ]]; then
-            echo build=runtime-changed
-          elif systemd-run --user --unit="$build" --property=RuntimeMaxSec=2700 --property=Nice=10 --setenv=PATH="$PATH" "$HOME/tools/fleet-build-lock" nix build --no-write-lock-file --max-jobs 1 --cores 2 "git+file://$root?rev=$rev&allRefs=1#fleet" -o "$out" >/dev/null 2>&1; then
-            echo build=started
+            journalctl --user -u "$build" -n 300 --no-pager -o cat 2>/dev/null | python3 -c '
+          import re,sys
+          log = sys.stdin.read().lower()
+          for flag in ["hash mismatch","hashes do not match","cannot build","failed to build","failed to fetch","could not resolve","not allowed","timed out","out of memory","no space","not found","failed to download","refused","error: builder","missing","does not provide","not a git repository","unrecognised","cannot update","permission denied","cannot access","cannot open","cannot find","conflict","path does not exist","cannot be found","timed out waiting","network is unreachable","not in the nix store","not a valid url","lock file","failed with exit code","cannot be built","not available","is not valid","failed to run","cannot substitute","build of","could not compile","cannot be realised","restricted","invalid","failed to create","could not read","cannot lock","does not exist","requires","syntax error","timeout","no such file","unfree","will not be built","cannot evaluate"]:
+              if flag in log:
+                  print("diagnostic="+flag.replace(" ","-"))
+          for code in sorted(set(re.findall(r"error\[(e\d{4})\]",log))):
+              print("diagnostic="+code)
+          print("journal-lines="+str(len(log.splitlines())))
+          '
           else
-            echo build=unavailable
+            echo build=absent
           fi
-          export PATH="$HOME/.local/bin:$PATH"
-          if git -C "$root" cat-file -e "$rev:scripts/fleet/queue_state_parity.py" 2>/dev/null; then
-            export REFRESH_SQL="SELECT count(*),coalesce(max(unixepoch(created_at)),0),coalesce(sum(unixepoch(created_at)>=unixepoch()-2400),0) FROM events WHERE worker_id='fleet-fetcher' AND kind='snapshot_refresh'"
-            git -C "$root" show "$rev:scripts/fleet/queue_state_parity.py" | python3 -I -c '
-          import runpy, sys, tempfile
-          with tempfile.NamedTemporaryFile(suffix=".py") as source:
-              source.write(sys.stdin.buffer.read())
-              source.flush()
-              q = runpy.run_path(source.name)
-          try:
-              import os
-              sql = os.environ["REFRESH_SQL"]
-              token = q["_fetch_secret"](q["TURSO_TOKEN_SECRET"])
-              row, = q["_read_turso"](sql, token)
-              print("legacy-events=%d latest=%d recent=%d" % tuple(map(int, row)), flush=True)
-          except Exception:
-              print("legacy-read=unavailable", flush=True)
-          try:
-              result = q["build_report"]()
-              for name in ("task_identity", "lease_identity", "ledger_identity"):
-                  for key,value in (result[name] or {}).items():
-                      if type(value) is int:
-                          print(name+"_"+key+"="+str(value))
-              for row in result["comparison"]:
-                  if row["d1_count"] is not None and row["turso_count"] is not None:
-                      print("counts_"+row["table"]+"=%d,%d" % (row["d1_count"],row["turso_count"]))
-          except Exception:
-              print("comparison=unavailable")
-          ' 2>/dev/null
-          fi
+          if command -v cargo >/dev/null; then echo cargo=yes; fi
+          if [[ -x "$HOME/tools/fleet-build-lock" ]]; then echo lock=yes; fi
+          if [[ -d "$HOME/git/code/.git" ]]; then echo checkout=yes; fi
+          df -Pk /nix | awk 'END {print "free-gib=" int($4/1048576)}'
           echo queue-probe=end
           SH
           )
@@ -126,5 +104,5 @@ jobs:
             echo "::error::Fleet commander seat check failed ($rc, $reason)"
             exit 1
           }
-          grep -Ex '(queue-probe=(start|end)|legacy-events=[0-9]+ latest=[0-9]+ recent=[0-9]+|(comparison|legacy-read)=unavailable|(task_identity|lease_identity|ledger_identity|counts)_[a-z_0-9]+=[0-9]+(,[0-9]+)?|candidate=(current|stale)|build=[a-z-]+|exit-code=[0-9]+|error\[E[0-9]{4}\]|No space left on device|failed to build|No such file or directory|unknown option|HTTP error [0-9]{3}|out of memory|cannot find|not found|Permission denied|[0-9a-f]{64}|(dropins|fleet-link|native-health|gateway|managed-start|nix|stale-scale|door-switch|current-link|migration-hold)=(yes|no)|service=(active|inactive|failed|activating|unknown))' <<<"$result"
+          grep -Ex '(queue-probe=(start|end)|diagnostic=[a-z0-9-]+|(free-gib|journal-lines)=[0-9]+|(lock|cargo|checkout)=yes|candidate=(current|stale)|build=[a-z-]+|exit-code=[0-9]+|error\[E[0-9]{4}\]|No space left on device|failed to build|No such file or directory|unknown option|HTTP error [0-9]{3}|out of memory|cannot find|not found|Permission denied|[0-9a-f]{64}|(dropins|fleet-link|native-health|gateway|managed-start|nix|stale-scale|door-switch|current-link|migration-hold)=(yes|no)|service=(active|inactive|failed|activating|unknown))' <<<"$result"
           grep -Fxq 'queue-probe=end' <<<"$result"
