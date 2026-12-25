@@ -1,6 +1,5 @@
 name: Queue broker runtime check
 on:
-  workflow_dispatch:
   push:
     branches: [main]
     paths: [.github/workflows/queue-broker-runtime.yml]
@@ -10,7 +9,7 @@ permissions:
 
 jobs:
   seat:
-    if: github.ref == 'refs/heads/main' && github.repository == 'dezren39/fleet'
+    if: github.run_attempt == 1 && github.ref == 'refs/heads/main' && github.repository == 'dezren39/fleet'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     env:
@@ -26,126 +25,107 @@ jobs:
           COMMANDER_MACHINE_BEARER: ${{ secrets.DESKTOP_COMMANDER_MACHINE_BEARER }}
           LAPTOP_TIERS: t1
         run: bash .github/scripts/fleet-tier-provision.sh
-      - name: Stage pinned broker with OpenSSL headers and verify CLI features
+      - name: Repair priority validation using the configured native broker route
         shell: bash
         run: |
           set -euo pipefail
           probe=$(cat <<'SH'
           echo queue-probe=start
-          unit=queue-broker.service
-          state=$(systemctl --user is-active "$unit" 2>/dev/null || true)
-          echo "service=$state"
-          pid=$(systemctl --user show -p MainPID --value "$unit" 2>/dev/null || true)
-          if [[ "$pid" =~ ^[1-9][0-9]*$ && -r "/proc/$pid/exe" ]]; then
-            if LC_ALL=C grep -aFq 'is not on the design scale' "/proc/$pid/exe"; then echo stale-scale=yes; else echo stale-scale=no; fi
-            if LC_ALL=C grep -aFq 'QUEUE_BROKER_DOOR_LIVE' "/proc/$pid/exe"; then echo door-switch=yes; else echo door-switch=no; fi
-            if [[ "/proc/$pid/exe" -ef "$HOME/.local/bin/fleet" ]]; then echo current-link=yes; else echo current-link=no; fi
-          fi
-          if [[ -e "$HOME/d1-move/HOLD-BROKER" ]]; then echo migration-hold=yes; else echo migration-hold=no; fi
-          if systemctl --user show "$unit" -p Environment --value | grep -Fq 'QUEUE_BROKER_TURSO_URL=https://d1-gateway.developing-today.workers.dev/db/fleet-queue'; then echo gateway=yes; else echo gateway=no; fi
-          if systemctl --user show "$unit" -p ExecStart --value | grep -Fq 'fleet serve queue-broker'; then echo managed-start=yes; else echo managed-start=no; fi
-          if [[ -x "$HOME/.local/bin/fleet" ]] && "$HOME/.local/bin/fleet" queue health >/dev/null 2>&1; then echo native-health=yes; else echo native-health=no; fi
-          if [[ -r "/proc/$pid/exe" ]]; then sha256sum "/proc/$pid/exe" | cut -c1-64; fi
-          if [[ -d /nix/store ]]; then echo nix=yes; else echo nix=no; fi
-          rev=5cf23503ba1dceb89f8343dda4eb18110d3b32b8
-          root="$HOME/git/code"
-          out="$HOME/.local/state/fleet/queue-23208-$rev-v2"
-          build=queue-23208-cargo-v2
-          if [[ -x "$out/bin/fleet" ]]; then
-            echo build=ready
-            sha256sum "$out/bin/fleet" | cut -c1-64
-            if LC_ALL=C grep -aFq 'QUEUE_BROKER_DOOR_LIVE' "$out/bin/fleet" && ! LC_ALL=C grep -aFq 'is not on the design scale' "$out/bin/fleet"; then echo candidate=current; else echo candidate=stale; fi
-          elif systemctl --user is-active --quiet "$build"; then
-            echo build=running
-          elif [[ -e "$out" ]]; then
-            echo build=stopped
-          elif [[ -e "$HOME/d1-move/HOLD-BROKER" ]] || ! systemctl --user is-active --quiet "$unit"; then
-            echo build=hold
-          elif ! git -C "$root" cat-file -e "$rev^{commit}" 2>/dev/null; then
-            echo build=revision-missing
-          elif [[ "$(sha256sum "/proc/$pid/exe" | cut -c1-64)" != b53e707c515c1cc118b6d4bd66c816f0a589518b73bba4e0379be9d28df0f711 ]]; then
-            echo build=runtime-changed
-          elif [[ $(df -Pk "$HOME" | awk 'END {print $4}') -lt 12582912 ]]; then
-            echo build=low-space
-          else
-            umask 077
-            mkdir "$out" || exit 1
-            cat > "$out/build.sh" <<'BUILD'
+          bash -s <<'OPERATION'
           set -euo pipefail
-          out="$1"
-          root="$2"
-          rev="$3"
-          exec >"$out/build.log" 2>&1
-          mkdir -p "$out/bin"
-          src=$(mktemp -d "$out/src.XXXXXXXX")
-          trap 'git -C "$root" worktree remove --force "$src" 2>/dev/null || true' EXIT
-          git -C "$root" worktree add --detach --quiet "$src" "$rev"
-          cd "$src/pkgs/fleet"
-          export CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
-          for pc in /nix/store/*-openssl-[0-9]*-dev/lib/pkgconfig/openssl.pc; do
-            [[ -r "$pc" ]] || continue
-            dir="${pc%/*}"
-            if PKG_CONFIG_PATH="$dir" pkg-config --exists 'openssl >= 3.0'; then
-              inc=$(PKG_CONFIG_PATH="$dir" pkg-config --variable=includedir openssl)
-              lib=$(PKG_CONFIG_PATH="$dir" pkg-config --variable=libdir openssl)
-              if [[ -r "$inc/openssl/ssl.h" && -r "$lib/libssl.so" ]]; then
-                export OPENSSL_INCLUDE_DIR="$inc" OPENSSL_LIB_DIR="$lib"
-                break
+          umask 077
+          unit=queue-broker.service
+          old=b53e707c515c1cc118b6d4bd66c816f0a589518b73bba4e0379be9d28df0f711
+          new=76bc74cbc2bc6e0259e4cde375e3d332a53ffa2b2979f12978946cca6f928a42
+          bin="$HOME/.local/state/fleet/queue-23208-5cf23503ba1dceb89f8343dda4eb18110d3b32b8-v2/bin/fleet"
+          run="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+          conf="$run/systemd/user/$unit.d/90-priority-23208.conf"
+          hold="$HOME/d1-move/HOLD-BROKER"
+          export REPO_QUEUE_NO_FALLBACK_SWITCH=1 FLEET_QUEUE_REPLICA=off
+          status() { echo "rollout=$1"; }
+          current() {
+            local pid
+            pid=$(systemctl --user show "$unit" -p MainPID --value)
+            [[ "$pid" =~ ^[1-9][0-9]*$ ]] || return 1
+            sha256sum "/proc/$pid/exe" | cut -c1-64
+          }
+          health() {
+            local report
+            report=$(timeout 14 "$bin" queue health 2>&1) || {
+              case "${report,,}" in
+                *token*) status credential ;;
+                *timeout*) status timed-out ;;
+                *refused*) status refused ;;
+                *) status client-failed ;;
+              esac
+              return 1
+            }
+            if [[ "$report" == *"route: hosted door"* ]]; then status hosted; return 1; fi
+            if [[ "$report" != *"d1-gateway.developing-today.workers.dev"* ]]; then status unexpected-project; return 1; fi
+            [[ "$report" == *"d1-gateway.developing-today.workers.dev"* && "$report" != *"route: hosted door"* ]]
+          }
+          validate() {
+            for level in 15 60; do
+              sed "s/\"priority\":15/\"priority\":$level/" "$tmp/base" >"$tmp/packet"
+              timeout 8 "$bin" queue validate "$tmp/packet" >/dev/null 2>&1 || return 1
+            done
+          }
+          [[ -x "$bin" && "$(sha256sum "$bin" | cut -c1-64)" == "$new" ]] || { status candidate-mismatch; exit 1; }
+          [[ ! -e "$hold" && -d "$run" ]] || { status held; exit 1; }
+          exec 9>"$run/queue-23208.lock"
+          flock -n 9 || { status busy; exit 1; }
+          tmp=$(mktemp -d "$run/queue-23208.XXXXXX")
+          rollback=0
+          finish() {
+            if (( rollback )); then
+              status rollback
+              if cmp -s "$tmp/unit" "$conf"; then
+                rm -f "$conf"
+                systemctl --user daemon-reload
+                if [[ ! -e "$hold" ]]; then
+                  systemctl --user restart "$unit" && status restored
+                fi
               fi
             fi
-          done
-          if [[ -z "${OPENSSL_LIB_DIR:-}" ]]; then
-            pkgs=github:NixOS/nixpkgs/d5cc6833999746cffdfe0598f7bc801a57b887a9
-            dev=$(nix build --no-link --print-out-paths "$pkgs#openssl.dev")
-            lib=$(nix build --no-link --print-out-paths "$pkgs#openssl.out")
-            export OPENSSL_INCLUDE_DIR="$dev/include" OPENSSL_LIB_DIR="$lib/lib"
+            rm -f "$tmp/base" "$tmp/packet" "$tmp/unit"
+            rmdir "$tmp"
+          }
+          trap finish EXIT
+          trap 'exit 1' HUP TERM INT
+          printf '%s\n' '{"title":"Priority contract","body":"Validation only","priority":15,"dedupe_key":"repo-health:v1:fix:developing-today/code:issue:23208","payload":{"schema":"repo-task/v1","kind":"small_fix","repo":"developing-today/code","issue":{"number":23208},"problem":"broker priority","priority_reason":"expedite","evidence":["#23208"],"acceptance":["Valid in-range priorities"],"tests":["cargo test"],"context_refs":[],"scope":{"include":["pkgs/fleet"],"exclude":["docs"]},"risk":{"level":"low","flags":[]},"timebox_minutes":45,"max_attempts":4,"dedupe":{"checked_at":"2026-12-24T00:00:00Z","basis":"known incident"}}}' > "$tmp/base"
+          if [[ "$(current)" == "$new" ]]; then
+            health && validate && { status verified; exit 0; }
+            status unhealthy
+            exit 1
           fi
-          export NIX_LDFLAGS="-rpath $OPENSSL_LIB_DIR ${NIX_LDFLAGS:-}"
-          "$HOME/tools/fleet-build-lock" cargo build --locked -j 3 -p fleet --bin fleet --no-default-features --features queue-broker,queue --message-format=json-render-diagnostics > "$out/artifacts.jsonl"
-          artifact=$(python3 -c 'import json,sys; print(next(r["executable"] for line in sys.stdin if (r:=json.loads(line)).get("executable") and r["target"]["name"]=="fleet"))' < "$out/artifacts.jsonl")
-          mkdir "$out/check"
-          install -m 755 "$artifact" "$out/check/fleet"
-          "$out/check/fleet" serve queue-broker --help >/dev/null
-          "$out/check/fleet" queue validate --help >/dev/null
-          mv "$out/check/fleet" "$out/bin/fleet"
-          BUILD
-            if systemd-run --user --unit="$build" --property=RuntimeMaxSec=1800 --property=Nice=10 --setenv=PATH="$PATH" bash "$out/build.sh" "$out" "$root" "$rev" >/dev/null 2>&1; then
-              echo build=started
-            else
-              echo build=unavailable
+          [[ "$(current)" == "$old" && ! -e "$conf" && ! -L "$conf" ]] || { status changed; exit 1; }
+          systemctl --user show "$unit" -p Environment --value | grep -Fq 'QUEUE_BROKER_TURSO_URL=https://d1-gateway.developing-today.workers.dev/db/fleet-queue' || { status wrong-plane; exit 1; }
+          if systemctl --user show "$unit" -p Environment --value | grep -Fq 'QUEUE_BROKER_DOOR_LIVE=1'; then status changed; exit 1; fi
+          health || { status preflight-health; exit 1; }
+          if validate; then status already-fixed; exit 0; fi
+          err=$(timeout 8 "$bin" queue validate "$tmp/base" 2>&1 || true)
+          [[ "$err" == *'is not on the design scale'* ]] || { status unconfirmed; exit 1; }
+          mkdir -p "$(dirname "$conf")"
+          printf '[Service]\nExecStart=\nExecStart=%s serve queue-broker\n' "$bin" > "$tmp/unit"
+          [[ ! -e "$hold" && "$(current)" == "$old" ]] || { status changed; exit 1; }
+          ln "$tmp/unit" "$conf"
+          rollback=1
+          systemctl --user daemon-reload
+          [[ ! -e "$hold" && "$(current)" == "$old" ]] || exit 1
+          systemctl --user restart "$unit"
+          for wait in 1 2 4 8; do
+            sleep "$wait"
+            if [[ "$(current)" == "$new" ]] && health && validate; then
+              rollback=0
+              status verified
+              exit 0
             fi
-          fi
-          if [[ -f "$out/build.log" ]]; then
-            tail -150 "$out/build.log" | python3 -c '
-          import re,sys
-          log=sys.stdin.read().lower()
-          for token in re.findall(r"(?:compiling|checking) ([a-z0-9_-]+) v",log)[-2:]:
-              print("crate="+token)
-          for code in sorted(set(re.findall(r"error\[(e\d{4})\]",log))):
-              print("diagnostic="+code)
-          for token in ["not found","not installed","error","unknown","permission denied","no space","no such file","timed out","failed","invalid","unable","not supported","finished","could not","unrecognised","does not exist","checkout","couldn","usage","retry","linking","lock file","git fetch","network","rustc","rustup","requires","fatal","not a git","unresolved","cannot","duplicate","validation","missing","toolchain"]:
-              if token in log: print("diagnostic="+token.replace(" ","-"))
-          '
-          fi
-
-          if [[ -r "$out/build.log" ]]; then
-            python3 - "$out/build.log" <<'PY'
-          import re, sys
-          log=open(sys.argv[1],errors="replace").read().lower()
-          for pattern in [r"failed to run custom build command for .([a-z0-9_-]+)",r"could not compile .([a-z0-9_-]+)", r"failed to get .([a-z0-9_-]+)", r"error: ([a-z-]+(?: [a-z-]+){0,7})",r"could not find ([a-z-]+(?: [a-z-]+){0,6})",r"failed to ([a-z-]+(?: [a-z-]+){0,6})"]:
-              for match in sorted(set(re.findall(pattern,log)))[:5]:
-                  print("fault="+match.strip().replace(" ","-"))
-          for key in ["openssl", "no such file", "libclang", "protoc", "gcc", "g++", "cc-rs", "failed to find tool", "pkg-config", "os error 2", "permission denied", "os error 28", "os error 13", "sccache: error", "failed to spawn", "not set", "cannot find -l", "error linking", "could not find directory", "cmake", "linker", "custom build command", "error loading shared libraries", "undefined reference", "rustc version", "no version", "killed", "read-only file system"]:
-              if key in log: print("hint="+key.replace(" ","-").replace(":",""))
-          PY
-          fi
-          for tool in cc gcc pkg-config protoc cmake python3; do
-            if command -v "$tool" >/dev/null; then echo "installed=$tool"; fi
           done
-          for lib in openssl libzstd sqlite3; do
-            if pkg-config --exists "$lib" 2>/dev/null; then echo "available=$lib"; fi
-          done
-          df -Pk /nix | awk 'END {print "free-gib=" int($4/1048576)}'
+          status unhealthy
+          exit 1
+          OPERATION
+          rc=$?
+          echo queue-rc=$rc
           echo queue-probe=end
           SH
           )
@@ -164,5 +144,7 @@ jobs:
             echo "::error::Fleet commander seat check failed ($rc, $reason)"
             exit 1
           }
-          grep -Ex '(queue-probe=(start|end)|(fault|hint|installed|available|crate|diagnostic)=[a-z0-9_+-]+|(free-gib|journal-lines)=[0-9]+|(lock|cargo|checkout)=yes|candidate=(current|stale)|build=[a-z-]+|exit-code=[0-9]+|error\[E[0-9]{4}\]|No space left on device|failed to build|No such file or directory|unknown option|HTTP error [0-9]{3}|out of memory|cannot find|not found|Permission denied|[0-9a-f]{64}|(dropins|fleet-link|native-health|gateway|managed-start|nix|stale-scale|door-switch|current-link|migration-hold)=(yes|no)|service=(active|inactive|failed|activating|unknown))' <<<"$result"
+          grep -Ex '(queue-probe=(start|end)|queue-rc=[0-9]+|rollout=[a-z-]+)' <<<"$result"
           grep -Fxq 'queue-probe=end' <<<"$result"
+          grep -Fxq 'queue-rc=0' <<<"$result"
+          grep -Exq 'rollout=(verified|already-fixed)' <<<"$result"
