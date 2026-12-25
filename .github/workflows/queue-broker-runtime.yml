@@ -26,7 +26,7 @@ jobs:
           COMMANDER_MACHINE_BEARER: ${{ secrets.DESKTOP_COMMANDER_MACHINE_BEARER }}
           LAPTOP_TIERS: t1
         run: bash .github/scripts/fleet-tier-provision.sh
-      - name: Inspect the staged build and classify missing dependencies
+      - name: Stage pinned broker with OpenSSL headers and verify CLI features
         shell: bash
         run: |
           set -euo pipefail
@@ -49,17 +49,85 @@ jobs:
           if [[ -d /nix/store ]]; then echo nix=yes; else echo nix=no; fi
           rev=5cf23503ba1dceb89f8343dda4eb18110d3b32b8
           root="$HOME/git/code"
-          out="$HOME/.local/state/fleet/queue-23208-$rev"
-          build=queue-23208-cargo
+          out="$HOME/.local/state/fleet/queue-23208-$rev-v2"
+          build=queue-23208-cargo-v2
           if [[ -x "$out/bin/fleet" ]]; then
             echo build=ready
             sha256sum "$out/bin/fleet" | cut -c1-64
             if LC_ALL=C grep -aFq 'QUEUE_BROKER_DOOR_LIVE' "$out/bin/fleet" && ! LC_ALL=C grep -aFq 'is not on the design scale' "$out/bin/fleet"; then echo candidate=current; else echo candidate=stale; fi
           elif systemctl --user is-active --quiet "$build"; then
             echo build=running
-          else
+          elif [[ -e "$out" ]]; then
             echo build=stopped
+          elif [[ -e "$HOME/d1-move/HOLD-BROKER" ]] || ! systemctl --user is-active --quiet "$unit"; then
+            echo build=hold
+          elif ! git -C "$root" cat-file -e "$rev^{commit}" 2>/dev/null; then
+            echo build=revision-missing
+          elif [[ "$(sha256sum "/proc/$pid/exe" | cut -c1-64)" != b53e707c515c1cc118b6d4bd66c816f0a589518b73bba4e0379be9d28df0f711 ]]; then
+            echo build=runtime-changed
+          elif [[ $(df -Pk "$HOME" | awk 'END {print $4}') -lt 12582912 ]]; then
+            echo build=low-space
+          else
+            umask 077
+            mkdir "$out" || exit 1
+            cat > "$out/build.sh" <<'BUILD'
+          set -euo pipefail
+          out="$1"
+          root="$2"
+          rev="$3"
+          exec >"$out/build.log" 2>&1
+          mkdir -p "$out/bin"
+          src=$(mktemp -d "$out/src.XXXXXXXX")
+          trap 'git -C "$root" worktree remove --force "$src" 2>/dev/null || true' EXIT
+          git -C "$root" worktree add --detach --quiet "$src" "$rev"
+          cd "$src/pkgs/fleet"
+          export CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
+          for pc in /nix/store/*-openssl-[0-9]*-dev/lib/pkgconfig/openssl.pc; do
+            [[ -r "$pc" ]] || continue
+            dir="${pc%/*}"
+            if PKG_CONFIG_PATH="$dir" pkg-config --exists 'openssl >= 3.0'; then
+              inc=$(PKG_CONFIG_PATH="$dir" pkg-config --variable=includedir openssl)
+              lib=$(PKG_CONFIG_PATH="$dir" pkg-config --variable=libdir openssl)
+              if [[ -r "$inc/openssl/ssl.h" && -r "$lib/libssl.so" ]]; then
+                export OPENSSL_INCLUDE_DIR="$inc" OPENSSL_LIB_DIR="$lib"
+                break
+              fi
+            fi
+          done
+          if [[ -z "${OPENSSL_LIB_DIR:-}" ]]; then
+            pkgs=github:NixOS/nixpkgs/d5cc6833999746cffdfe0598f7bc801a57b887a9
+            dev=$(nix build --no-link --print-out-paths "$pkgs#openssl.dev")
+            lib=$(nix build --no-link --print-out-paths "$pkgs#openssl.out")
+            export OPENSSL_INCLUDE_DIR="$dev/include" OPENSSL_LIB_DIR="$lib/lib"
           fi
+          export NIX_LDFLAGS="-rpath $OPENSSL_LIB_DIR ${NIX_LDFLAGS:-}"
+          "$HOME/tools/fleet-build-lock" cargo build --locked -j 3 -p fleet --bin fleet --no-default-features --features queue-broker,queue --message-format=json-render-diagnostics > "$out/artifacts.jsonl"
+          artifact=$(python3 -c 'import json,sys; print(next(r["executable"] for line in sys.stdin if (r:=json.loads(line)).get("executable") and r["target"]["name"]=="fleet"))' < "$out/artifacts.jsonl")
+          mkdir "$out/check"
+          install -m 755 "$artifact" "$out/check/fleet"
+          "$out/check/fleet" serve queue-broker --help >/dev/null
+          "$out/check/fleet" queue validate --help >/dev/null
+          mv "$out/check/fleet" "$out/bin/fleet"
+          BUILD
+            if systemd-run --user --unit="$build" --property=RuntimeMaxSec=1800 --property=Nice=10 --setenv=PATH="$PATH" bash "$out/build.sh" "$out" "$root" "$rev" >/dev/null 2>&1; then
+              echo build=started
+            else
+              echo build=unavailable
+            fi
+          fi
+          if [[ -f "$out/build.log" ]]; then
+            tail -150 "$out/build.log" | python3 -c '
+          import re,sys
+          log=sys.stdin.read().lower()
+          for token in re.findall(r"(?:compiling|checking) ([a-z0-9_-]+) v",log)[-2:]:
+              print("crate="+token)
+          for code in sorted(set(re.findall(r"error\[(e\d{4})\]",log))):
+              print("diagnostic="+code)
+          for token in ["not found","not installed","error","unknown","permission denied","no space","no such file","timed out","failed","invalid","unable","not supported","finished","could not","unrecognised","does not exist","checkout","couldn","usage","retry","linking","lock file","git fetch","network","rustc","rustup","requires","fatal","not a git","unresolved","cannot","duplicate","validation","missing","toolchain"]:
+              if token in log: print("diagnostic="+token.replace(" ","-"))
+          '
+          fi
+
           if [[ -r "$out/build.log" ]]; then
             python3 - "$out/build.log" <<'PY'
           import re, sys
@@ -96,5 +164,5 @@ jobs:
             echo "::error::Fleet commander seat check failed ($rc, $reason)"
             exit 1
           }
-          grep -Ex '(queue-probe=(start|end)|(fault|hint|installed|available)=[a-z0-9_+-]+|(free-gib|journal-lines)=[0-9]+|(lock|cargo|checkout)=yes|candidate=(current|stale)|build=[a-z-]+|exit-code=[0-9]+|error\[E[0-9]{4}\]|No space left on device|failed to build|No such file or directory|unknown option|HTTP error [0-9]{3}|out of memory|cannot find|not found|Permission denied|[0-9a-f]{64}|(dropins|fleet-link|native-health|gateway|managed-start|nix|stale-scale|door-switch|current-link|migration-hold)=(yes|no)|service=(active|inactive|failed|activating|unknown))' <<<"$result"
+          grep -Ex '(queue-probe=(start|end)|(fault|hint|installed|available|crate|diagnostic)=[a-z0-9_+-]+|(free-gib|journal-lines)=[0-9]+|(lock|cargo|checkout)=yes|candidate=(current|stale)|build=[a-z-]+|exit-code=[0-9]+|error\[E[0-9]{4}\]|No space left on device|failed to build|No such file or directory|unknown option|HTTP error [0-9]{3}|out of memory|cannot find|not found|Permission denied|[0-9a-f]{64}|(dropins|fleet-link|native-health|gateway|managed-start|nix|stale-scale|door-switch|current-link|migration-hold)=(yes|no)|service=(active|inactive|failed|activating|unknown))' <<<"$result"
           grep -Fxq 'queue-probe=end' <<<"$result"
