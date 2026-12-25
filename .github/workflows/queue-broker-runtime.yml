@@ -26,7 +26,7 @@ jobs:
           COMMANDER_MACHINE_BEARER: ${{ secrets.DESKTOP_COMMANDER_MACHINE_BEARER }}
           LAPTOP_TIERS: t1
         run: bash .github/scripts/fleet-tier-provision.sh
-      - name: Verify D1 boot selection, priority validation and hosted route configuration
+      - name: Compare the native D1 client and hosted queue on five fixed task reads
         shell: bash
         run: |
           set -euo pipefail
@@ -107,6 +107,59 @@ jobs:
           [[ "$(current)" == "$active" ]] || { status changed; exit 1; }
           status verified
           echo priority=accepted
+          # Read-only sample, no production route changes or write replay.
+          python3 - "$bin" <<'PY'
+          import http.client, json, subprocess, sys
+          binary = sys.argv[1]
+          def fleet(*args):
+              run = subprocess.run([binary, *args], capture_output=True, timeout=22, check=True)
+              return run.stdout.decode().strip()
+          def stop(reason):
+              print('shadow=' + reason)
+              sys.exit(1)
+          def hosted(verb, payload):
+              conn = http.client.HTTPSConnection('fleet-hosted.developing-today.workers.dev', timeout=10)
+              try:
+                  conn.request('POST', '/v1/queue/' + verb, json.dumps(payload),
+                               {'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'})
+                  response = conn.getresponse()
+                  if response.status != 200:
+                      stop('http-' + str(response.status))
+                  data = json.loads(response.read(2_000_000))
+                  if data.get('ok') is not True:
+                      stop('refused')
+                  return data
+              finally:
+                  conn.close()
+          try:
+              token = fleet('secrets', 'get', 'fleet.hosted-queue-token')
+              if not token or any(c.isspace() for c in token):
+                  stop('unconfigured')
+          except Exception:
+              stop('unconfigured')
+          try:
+              q = 'repo-health-code-pilot'
+              hosted('health', {'queue': q})
+              print('shadow=healthy')
+              fields = ('queue','title','priority','status','dedupe_key','created_at','not_before','platform')
+              for task in (28171, 28513, 28740, 28856, 28870):
+                  local = json.loads(fleet('queue','list','--queue',q,'--task',str(task),'--json'))['task']
+                  remote = hosted('list', {'queue': q, 'task': task, 'rich': True, 'limit': 1})
+                  rows = remote.get('rows', [])
+                  if len(rows) != 1 or local.get('id') != task or rows[0].get('id') != task:
+                      stop('identity-mismatch')
+                  for key in fields:
+                      if key in ('queue','priority','status') and (key not in local or key not in rows[0]):
+                          stop('incomplete')
+                      if key in local and key in rows[0] and local[key] != rows[0][key]:
+                          stop('drift-' + key)
+                  print('matched=' + str(task))
+              print('shadow=matched')
+          except subprocess.SubprocessError:
+              stop('client-error')
+          except Exception:
+              stop('read-error')
+          PY
           OPERATION
           rc=$?
           echo queue-rc=$rc
@@ -128,7 +181,8 @@ jobs:
             echo "::error::Fleet commander seat check failed ($rc, $reason)"
             exit 1
           }
-          grep -Ex '(queue-probe=(start|end)|queue-rc=[0-9]+|queue_broker_door_(url|token_file|live)=(configured|absent)|rollout=[a-z-]+|boot=verified|priority=accepted|validated=(15|60)|runtime=(yes|no)|package=(changed|stale)|gateway=yes|libs=(missing|resolved))' <<<"$result"
+          grep -Ex '(queue-probe=(start|end)|shadow=[a-z0-9_-]+|matched=[0-9]+|queue-rc=[0-9]+|queue_broker_door_(url|token_file|live)=(configured|absent)|rollout=[a-z-]+|boot=verified|priority=accepted|validated=(15|60)|runtime=(yes|no)|package=(changed|stale)|gateway=yes|libs=(missing|resolved))' <<<"$result"
           grep -Fxq 'queue-probe=end' <<<"$result"
           grep -Fxq 'queue-rc=0' <<<"$result"
           grep -Exq 'priority=accepted' <<<"$result"
+          grep -Fxq 'shadow=matched' <<<"$result"
