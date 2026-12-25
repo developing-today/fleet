@@ -1,6 +1,5 @@
 name: Queue broker runtime check
 on:
-  workflow_dispatch:
   push:
     branches: [main]
     paths: [.github/workflows/queue-broker-runtime.yml]
@@ -10,7 +9,7 @@ permissions:
 
 jobs:
   seat:
-    if: github.ref == 'refs/heads/main' && github.repository == 'dezren39/fleet'
+    if: github.run_attempt == 1 && github.ref == 'refs/heads/main' && github.repository == 'dezren39/fleet'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     env:
@@ -26,7 +25,7 @@ jobs:
           COMMANDER_MACHINE_BEARER: ${{ secrets.DESKTOP_COMMANDER_MACHINE_BEARER }}
           LAPTOP_TIERS: t1
         run: bash .github/scripts/fleet-tier-provision.sh
-      - name: Verify preflight lock ownership and configured native route without restart
+      - name: Verify and repair the D1 broker with a private deployment lock
         shell: bash
         run: |
           set -euo pipefail
@@ -52,31 +51,31 @@ jobs:
           }
           health() {
             local report
-            report=$(timeout 12 "$bin" queue health 2>/dev/null) || return 1
+            report=$(timeout 14 "$bin" queue health 9>&- 2>&1) || {
+              case "${report,,}" in
+                *token*) status credential ;;
+                *timeout*) status timed-out ;;
+                *refused*) status refused ;;
+                *) status client-failed ;;
+              esac
+              return 1
+            }
+            if [[ "$report" == *"route: hosted door"* ]]; then status hosted; return 1; fi
+            if [[ "$report" != *"d1-gateway.developing-today.workers.dev"* ]]; then status unexpected-project; return 1; fi
             [[ "$report" == *"d1-gateway.developing-today.workers.dev"* && "$report" != *"route: hosted door"* ]]
           }
           validate() {
             for level in 15 60; do
               sed "s/\"priority\":15/\"priority\":$level/" "$tmp/base" >"$tmp/packet"
-              timeout 8 "$bin" queue validate "$tmp/packet" >/dev/null 2>&1 || return 1
+              timeout 8 "$bin" queue validate 9>&- "$tmp/packet" >/dev/null 2>&1 || return 1
             done
           }
           [[ -x "$bin" && "$(sha256sum "$bin" | cut -c1-64)" == "$new" ]] || { status candidate-mismatch; exit 1; }
           [[ ! -e "$hold" && -d "$run" ]] || { status held; exit 1; }
-          if flock -n "$run/queue-23208.lock" true; then echo lock=free; else
-            echo lock=busy
-            for fd in /proc/[0-9]*/fd/9; do
-              if [[ "$fd" -ef "$run/queue-23208.lock" ]]; then
-                name=$(cat "${fd%/fd/9}/comm" 2>/dev/null || true)
-                case "$name" in
-                  *fleet*|*broker*|*proxy*|*python*|*agent*) echo holder=client ;;
-                  bash|sh|flock|timeout) echo holder=shell ;;
-                  *) echo holder=other ;;
-                esac
-              fi
-            done
-          fi
-          if [[ "$(current)" == "$old" ]]; then echo binary=old; else echo binary=changed; fi
+          # A session proxy inherited the original diagnostic lock.
+          # Never pass this deployment lock to client descendants.
+          exec 9>"$run/queue-23208-deploy.lock"
+          flock -n 9 || { status busy; exit 1; }
           tmp=$(mktemp -d "$run/queue-23208.XXXXXX")
           rollback=0
           finish() {
@@ -96,27 +95,36 @@ jobs:
           trap finish EXIT
           trap 'exit 1' HUP TERM INT
           printf '%s\n' '{"title":"Priority contract","body":"Validation only","priority":15,"dedupe_key":"repo-health:v1:fix:developing-today/code:issue:23208","payload":{"schema":"repo-task/v1","kind":"small_fix","repo":"developing-today/code","issue":{"number":23208},"problem":"broker priority","priority_reason":"expedite","evidence":["#23208"],"acceptance":["Valid in-range priorities"],"tests":["cargo test"],"context_refs":[],"scope":{"include":["pkgs/fleet"],"exclude":["docs"]},"risk":{"level":"low","flags":[]},"timebox_minutes":45,"max_attempts":4,"dedupe":{"checked_at":"2026-12-24T00:00:00Z","basis":"known incident"}}}' > "$tmp/base"
-          if [[ -S "$HOME/.config/queue-broker/broker.sock" ]]; then echo socket=present; fi
-          for client in old new local; do
-            cli="$HOME/.local/bin/fleet"
-            [[ $client == old ]] || cli="$bin"
-            if [[ $client == local ]]; then
-              [[ -r "$HOME/tools/queue-broker-token" ]] || continue
-              export REPO_QUEUE_TOKEN_FILE="$HOME/tools/queue-broker-token"
-              export REPO_QUEUE_BROKER_URL="unix://$HOME/.config/queue-broker/broker.sock"
+          if [[ "$(current)" == "$new" ]]; then
+            health && validate && { status verified; exit 0; }
+            status unhealthy
+            exit 1
+          fi
+          [[ "$(current)" == "$old" && ! -e "$conf" && ! -L "$conf" ]] || { status changed; exit 1; }
+          systemctl --user show "$unit" -p Environment --value | grep -Fq 'QUEUE_BROKER_TURSO_URL=https://d1-gateway.developing-today.workers.dev/db/fleet-queue' || { status wrong-plane; exit 1; }
+          if systemctl --user show "$unit" -p Environment --value | grep -Fq 'QUEUE_BROKER_DOOR_LIVE=1'; then status changed; exit 1; fi
+          health || { status preflight-health; exit 1; }
+          if validate; then status already-fixed; exit 0; fi
+          err=$(timeout 8 "$bin" queue validate 9>&- "$tmp/base" 2>&1 || true)
+          [[ "$err" == *'is not on the design scale'* ]] || { status unconfirmed; exit 1; }
+          mkdir -p "$(dirname "$conf")"
+          printf '[Service]\nExecStart=\nExecStart=%s serve queue-broker\n' "$bin" > "$tmp/unit"
+          [[ ! -e "$hold" && "$(current)" == "$old" ]] || { status changed; exit 1; }
+          ln "$tmp/unit" "$conf"
+          rollback=1
+          systemctl --user daemon-reload
+          [[ ! -e "$hold" && "$(current)" == "$old" ]] || exit 1
+          systemctl --user restart "$unit"
+          for wait in 1 2 4 8; do
+            sleep "$wait"
+            if [[ "$(current)" == "$new" ]] && health && validate; then
+              rollback=0
+              status verified
+              exit 0
             fi
-            for op in health validate; do
-              args=(queue "$op")
-              if [[ $op == validate ]]; then args+=("$tmp/base"); fi
-              code=0
-              msg=$(timeout 18 "$cli" "${args[@]}" 2>&1) || code=$?
-              echo "$client-$op=$code"
-              for token in d1-gateway 'route: hosted door' 'project:' 'is not on the design scale' 'permission denied' 'not found' 'missing' '401' '403' 'unauthorized' 'unknown' 'required' 'invalid' 'not enabled' 'not compiled' 'failed' 'sqlite' 'timeout' 'unavailable' 'shared libraries' 'unrecognized' 'usage:' 'panic' 'flag' 'connection' 'refused' 'not supported' 'token' 'secret' 'no such file' 'not configured' 'not built' 'no such' 'turso' 'error' 'broker' 'not a' 'verifying' 'client' 'locked' 'proxy' 'argument' 'unexpected' 'auth'; do
-                if [[ ${msg,,} == *"$token"* ]]; then echo "hint=${token// /-}"; fi
-              done
-            done
           done
-          echo check=done
+          status unhealthy
+          exit 1
           OPERATION
           rc=$?
           echo queue-rc=$rc
@@ -138,7 +146,7 @@ jobs:
             echo "::error::Fleet commander seat check failed ($rc, $reason)"
             exit 1
           }
-          grep -Ex '(queue-probe=(start|end)|queue-rc=[0-9]+|(old|new|local)-(health|validate)=[0-9]+|hint=[a-z0-9:-]+|socket=present|check=done|(lock|holder|binary)=[a-z-]+)' <<<"$result"
+          grep -Ex '(queue-probe=(start|end)|queue-rc=[0-9]+|rollout=[a-z-]+)' <<<"$result"
           grep -Fxq 'queue-probe=end' <<<"$result"
           grep -Fxq 'queue-rc=0' <<<"$result"
-          grep -Exq 'check=done' <<<"$result"
+          grep -Exq 'rollout=(verified|already-fixed)' <<<"$result"
