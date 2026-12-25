@@ -26,7 +26,7 @@ jobs:
           COMMANDER_MACHINE_BEARER: ${{ secrets.DESKTOP_COMMANDER_MACHINE_BEARER }}
           LAPTOP_TIERS: t1
         run: bash .github/scripts/fleet-tier-provision.sh
-      - name: Check serving binary and validate both priority levels without enqueueing
+      - name: Verify D1 boot selection, priority validation and hosted route configuration
         shell: bash
         run: |
           set -euo pipefail
@@ -77,11 +77,26 @@ jobs:
           active=$(current)
           if [[ "$active" == "$old" ]]; then status stale; exit 1; fi
           if [[ "$active" == "$new" ]]; then status pinned; else status updated; fi
+          if [[ "$active" == "$new" ]]; then
+            target="$HOME/.config/systemd/user/$unit.d/90-priority-23208.conf"
+            [[ -f "$target" ]] || { status boot-missing; exit 1; }
+            start=$(sed -n 's/^ExecStart=\(.\+\)$/\1/p' "$target")
+            [[ "$start" == "${bin%/bin/fleet}"/boot.??????/start && -x "$start" ]] || { status boot-invalid; exit 1; }
+            systemctl --user show "$unit" -p ExecStart --value | grep -Fq "$start" || { status boot-shadowed; exit 1; }
+            echo boot=verified
+          fi
           if [[ -f "$conf" ]]; then echo runtime=yes; else echo runtime=no; fi
           if [[ "$(sha256sum "$HOME/.local/bin/fleet" | cut -c1-64)" == "$old" ]]; then echo package=stale; else echo package=changed; fi
           if [[ -x "$bin" && "$(sha256sum "$bin" | cut -c1-64)" == "$new" ]]; then
             if ldd "$bin" 2>/dev/null | grep -F 'not found' >/dev/null; then echo libs=missing; else echo libs=resolved; fi
           fi
+          for key in QUEUE_BROKER_DOOR_URL QUEUE_BROKER_DOOR_TOKEN_FILE QUEUE_BROKER_DOOR_LIVE; do
+            if systemctl --user show "$unit" -p Environment --value | grep -Eq "(^| )$key=[^ ]+"; then
+              echo "${key,,}=configured"
+            else
+              echo "${key,,}=absent"
+            fi
+          done
           bin="$HOME/.local/bin/fleet"
           tmp=$(mktemp -d "$run/queue-23208.XXXXXX")
           trap 'rm -f "$tmp/base" "$tmp/packet"; rmdir "$tmp"' EXIT
@@ -113,7 +128,7 @@ jobs:
             echo "::error::Fleet commander seat check failed ($rc, $reason)"
             exit 1
           }
-          grep -Ex '(queue-probe=(start|end)|queue-rc=[0-9]+|rollout=[a-z-]+|priority=accepted|validated=(15|60)|runtime=(yes|no)|package=(changed|stale)|gateway=yes|libs=(missing|resolved))' <<<"$result"
+          grep -Ex '(queue-probe=(start|end)|queue-rc=[0-9]+|queue_broker_door_(url|token_file|live)=(configured|absent)|rollout=[a-z-]+|boot=verified|priority=accepted|validated=(15|60)|runtime=(yes|no)|package=(changed|stale)|gateway=yes|libs=(missing|resolved))' <<<"$result"
           grep -Fxq 'queue-probe=end' <<<"$result"
           grep -Fxq 'queue-rc=0' <<<"$result"
           grep -Exq 'priority=accepted' <<<"$result"
