@@ -149,7 +149,9 @@ ENV PATH="/usr/local/cargo/bin:/home/vscode/.nix-profile/bin:/usr/local/go/bin:$
 # + platform-tools. World-writable like the Rust install above: job
 # containers run as root, Codespaces as vscode.
 ENV JAVA_HOME=/usr/local/jdk-17 ANDROID_HOME=/usr/local/android-sdk
-RUN curl -fsSL "https://api.adoptium.net/v3/binary/version/jdk-${JDK_VERSION}/linux/x64/jdk/hotspot/normal/eclipse" -o /tmp/jdk.tgz \
+RUN tag="jdk-$(printf '%s' "${JDK_VERSION}" | sed 's/+/%2B/g')" \
+ && file="OpenJDK17U-jdk_x64_linux_hotspot_$(printf '%s' "${JDK_VERSION}" | sed 's/+/_/g').tar.gz" \
+ && curl -fsSL "https://github.com/adoptium/temurin17-binaries/releases/download/${tag}/${file}" -o /tmp/jdk.tgz \
  && mkdir -p /usr/local/jdk-17 \
  && tar -C /usr/local/jdk-17 --strip-components=1 -xzf /tmp/jdk.tgz \
  && rm /tmp/jdk.tgz
