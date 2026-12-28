@@ -25,8 +25,8 @@ on:
       limit:
         description: "Max repos to archive (0 = all; for proof runs)"
         required: false
-        type: number
-        default: 0
+        type: string
+        default: "0"
       shard:
         description: "Optional slice selector k/n over the included list"
         required: false
@@ -67,7 +67,7 @@ jobs:
     uses: dezren39/fleet/.github/workflows/github-backup-archive.yml@main
     with:
       owner: dezren39
-      limit: ${{ inputs.limit || 0 }}
-      shard: ${{ inputs.shard || '' }}
+      limit: ${{ inputs.limit }}
+      shard: ${{ inputs.shard }}
       drive_root: ${{ inputs.drive_root || 'github-backup' }}
     secrets: inherit

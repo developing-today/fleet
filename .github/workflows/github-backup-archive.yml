@@ -38,13 +38,13 @@ on:
       fork_max_size_mb:
         description: "Fork inclusion cap in MB (tier rules)"
         required: false
-        type: number
-        default: 500
+        type: string
+        default: "500"
       limit:
         description: "Max repos to archive (0 = all; for proof runs)"
         required: false
-        type: number
-        default: 0
+        type: string
+        default: "0"
       shard:
         description: "Optional slice selector k/n over the included list"
         required: false
@@ -73,13 +73,13 @@ on:
       fork_max_size_mb:
         description: "Fork inclusion cap in MB (tier rules)"
         required: false
-        type: number
-        default: 500
+        type: string
+        default: "500"
       limit:
         description: "Max repos to archive (0 = all; for proof runs)"
         required: false
-        type: number
-        default: 0
+        type: string
+        default: "0"
       shard:
         description: "Optional slice selector k/n over the included list"
         required: false
