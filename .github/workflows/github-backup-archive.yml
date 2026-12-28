@@ -102,6 +102,15 @@ jobs:
       - name: Checkout fleet (archive script)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The archive script lives in THIS repo (dezren39/fleet), not in
+          # the caller's repo. Without `repository:`, checkout defaults to
+          # the caller's repository and .github/scripts/github-backup-archive.py
+          # is missing whenever the caller is not fleet itself (found by the
+          # developing-today proof run 52205840281). The ref is the exact
+          # commit this workflow was invoked from (callers pin @main), so
+          # the script always matches the running workflow.
+          repository: dezren39/fleet
+          ref: ${{ github.job_workflow_sha }}
           persist-credentials: false
 
       - name: Create backup App token for the owner
