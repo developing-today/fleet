@@ -161,13 +161,14 @@ on:
         required: false
         default: 60
       runner:
-        description: "Runner provider for the legs: github (ubuntu-24.04) or blacksmith (blacksmith-4vcpu-ubuntu-2404; org surfaces only)"
+        # blacksmith (kept, disabled 2026-12-28): description: "Runner provider for the legs: github (ubuntu-24.04) or blacksmith (blacksmith-4vcpu-ubuntu-2404; org surfaces only)"
+        description: "Runner provider for the legs: github (ubuntu-24.04)"
         type: choice
         required: false
         default: "github"
         options:
           - github
-          - blacksmith
+          # blacksmith (kept, disabled 2026-12-28): - blacksmith
   workflow_call:
     # Reusable form: a caller workflow in this repo runs the same
     # setup/run jobs with inputs mirroring the dispatch ones above.
@@ -200,7 +201,8 @@ on:
         required: false
         default: 60
       runner:
-        description: "Runner provider for the legs: github (ubuntu-24.04) or blacksmith (blacksmith-4vcpu-ubuntu-2404; org surfaces only)"
+        # blacksmith (kept, disabled 2026-12-28): description: "Runner provider for the legs: github (ubuntu-24.04) or blacksmith (blacksmith-4vcpu-ubuntu-2404; org surfaces only)"
+        description: "Runner provider for the legs: github (ubuntu-24.04)"
         type: string
         required: false
         default: "github"
@@ -247,9 +249,10 @@ jobs:
             exit 1
           }
 
-          if [ "$RUNNER_PROVIDER" = "blacksmith" ] && [ "$GITHUB_REPOSITORY" != "developing-today/fleet" ]; then
-            fail "Blacksmith is configured only for developing-today/fleet; select runner=github on this surface"
-          fi
+          # blacksmith (kept, disabled 2026-12-28):
+          # if [ "$RUNNER_PROVIDER" = "blacksmith" ] && [ "$GITHUB_REPOSITORY" != "developing-today/fleet" ]; then
+          #   fail "Blacksmith is configured only for developing-today/fleet; select runner=github on this surface"
+          # fi
 
           allowlist='["developing-today/code", "developing-today/opencode", "developing-today/openchamber", "dezren39/darwin-nix", "dezren39/fleet", "developing-today/zettel", "developing-today/.github", "developing-today/zulip-archive", "developing-today/hardware-doc", "dezren39/zettel", "dezren39/hatch"]'
 
@@ -361,7 +364,8 @@ jobs:
   run:
     name: "run (${{ matrix.repo }} #${{ matrix.idx }})"
     needs: setup
-    runs-on: ${{ inputs.runner == 'blacksmith' && 'blacksmith-4vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
+    # blacksmith (kept, disabled 2026-12-28): runs-on: ${{ inputs.runner == 'blacksmith' && 'blacksmith-4vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     # The input is clamped into range so an out-of-range value can
     # never set an absurd timeout; the validate step then fails the
     # run fast with the reason.

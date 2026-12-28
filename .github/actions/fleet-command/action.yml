@@ -81,15 +81,18 @@ runs:
         [[ "$TARGET_REPO" =~ ^(dezren39|developing-today|developing-today-forks)/[A-Za-z0-9._-]+$ ]] \
           || fail "repo must be owner/repository under a configured Fleet owner"
         [ -n "$TARGET_COMMAND" ] || fail "command is required"
-        [[ "$RUNNER_PROVIDER" == github || "$RUNNER_PROVIDER" == blacksmith ]] \
-          || fail "runner must be github or blacksmith"
+        # blacksmith (kept, disabled 2026-12-28): [[ "$RUNNER_PROVIDER" == github || "$RUNNER_PROVIDER" == blacksmith ]] \
+        # blacksmith (kept, disabled 2026-12-28):   || fail "runner must be github or blacksmith"
+        [[ "$RUNNER_PROVIDER" == github ]] \
+          || fail "runner must be github"
         [[ "$TARGET_PLATFORM" == linux || "$TARGET_PLATFORM" == macos ]] \
           || fail "platform must be linux or macos"
-        if [ "$RUNNER_PROVIDER" = blacksmith ]; then
-          [ "$WORKFLOW_REPO" = "developing-today/fleet" ] \
-            || fail "Blacksmith is enabled only on developing-today/fleet"
-          [ "$TARGET_PLATFORM" = linux ] || fail "Blacksmith provides Linux runners only"
-        fi
+        # blacksmith (kept, disabled 2026-12-28):
+        # if [ "$RUNNER_PROVIDER" = blacksmith ]; then
+        #   [ "$WORKFLOW_REPO" = "developing-today/fleet" ] \
+        #     || fail "Blacksmith is enabled only on developing-today/fleet"
+        #   [ "$TARGET_PLATFORM" = linux ] || fail "Blacksmith provides Linux runners only"
+        # fi
         if [ -n "$PREVIOUS_RUN_ID" ] || [ -n "$PREVIOUS_RUN_REPO" ]; then
           [[ "$PREVIOUS_RUN_ID" =~ ^[0-9]+$ ]] || fail "previous_run_id must be numeric"
           [[ "$PREVIOUS_RUN_REPO" =~ ^(dezren39|developing-today|developing-today-forks)/[A-Za-z0-9._-]+$ ]] \
