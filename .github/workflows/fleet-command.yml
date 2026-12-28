@@ -24,7 +24,8 @@ on:
         type: choice
         required: false
         default: github
-        options: [github, blacksmith]
+        # blacksmith (kept, disabled 2026-12-28): options: [github, blacksmith]
+        options: [github]
       platform:
         description: "Operating system; macOS is opt-in"
         type: choice
@@ -197,21 +198,24 @@ jobs:
             *) echo "::error::platform must be linux or macos (got $platform)"; exit 2 ;;
           esac
           case "$runner" in
-            github|blacksmith) ;;
-            *) echo "::error::runner must be github or blacksmith (got $runner)"; exit 2 ;;
+            # blacksmith (kept, disabled 2026-12-28): github|blacksmith) ;;
+            github) ;;
+            # blacksmith (kept, disabled 2026-12-28): *) echo "::error::runner must be github or blacksmith (got $runner)"; exit 2 ;;
+            *) echo "::error::runner must be github (got $runner)"; exit 2 ;;
           esac
           if [[ ! "$timeout" =~ ^[0-9]+$ ]] || [ "$timeout" -lt 5 ] || [ "$timeout" -gt 120 ]; then
             echo "::error::timeout_minutes must be between 5 and 120 (got $timeout)"
             exit 2
           fi
-          if [ "$runner" = blacksmith ] && [ "$WORKFLOW_REPO" != developing-today/fleet ]; then
-            echo "::error::Blacksmith is configured only for developing-today/fleet"
-            exit 2
-          fi
-          if [ "$runner" = blacksmith ] && [ "$platform" = macos ]; then
-            echo "::error::Blacksmith is Linux-only; select runner=github for macOS"
-            exit 2
-          fi
+          # blacksmith (kept, disabled 2026-12-28):
+          # if [ "$runner" = blacksmith ] && [ "$WORKFLOW_REPO" != developing-today/fleet ]; then
+          #   echo "::error::Blacksmith is configured only for developing-today/fleet"
+          #   exit 2
+          # fi
+          # if [ "$runner" = blacksmith ] && [ "$platform" = macos ]; then
+          #   echo "::error::Blacksmith is Linux-only; select runner=github for macOS"
+          #   exit 2
+          # fi
           printf 'platform=%s\nrunner=%s\ntimeout_minutes=%s\n' "$platform" "$runner" "$timeout" >> "$GITHUB_OUTPUT"
           echo "Selected platform=$platform runner=$runner timeout_minutes=$timeout"
 
@@ -219,7 +223,8 @@ jobs:
     name: "Linux (${{ inputs.repo }})"
     needs: normalize
     if: ${{ needs.normalize.outputs.platform == 'linux' }}
-    runs-on: ${{ needs.normalize.outputs.runner == 'blacksmith' && 'blacksmith-4vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
+    # blacksmith (kept, disabled 2026-12-28): runs-on: ${{ needs.normalize.outputs.runner == 'blacksmith' && 'blacksmith-4vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: ${{ fromJSON(needs.normalize.outputs.timeout_minutes) }}
     container:
       image: ${{ inputs.container_image != '' && inputs.container_image || 'ghcr.io/developing-today/fleet-build:full' }}
