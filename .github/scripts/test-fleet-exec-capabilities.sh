@@ -19,7 +19,7 @@ set -eu
 test "$1" = capabilities
 case "$MODE" in
   slow)
-    printf '{"domains":["actions"'
+    printf '{"domains":["actions"\n'
     sleep 0.05
     # A pipe to an early-closing reader cannot absorb the remaining body.
     printf ',"%1048576s"]}\n' other
