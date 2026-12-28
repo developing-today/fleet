@@ -134,7 +134,13 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        if ! "$RUNNER_TEMP/fleet-bin/fleet" capabilities | grep -q '"actions"'; then
+        # Consume all output before matching. Under pipefail, grep -q can
+        # close the pipe during a write and turn a valid agent into a failure.
+        if ! capabilities=$("$RUNNER_TEMP/fleet-bin/fleet" capabilities); then
+          echo "::error::could not read fleet capabilities"
+          exit 1
+        fi
+        if ! grep -Fq '"actions"' <<<"$capabilities"; then
           echo "::error::this fleet binary has no actions domain; the actions-exec agent is not in this build (see developing-today/code#13774)"
           exit 1
         fi
