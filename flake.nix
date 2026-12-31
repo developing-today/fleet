@@ -18,7 +18,7 @@
   # nixpkgs-unstable tip, run `nix flake lock`, merge; then each
   # consumer runs `nix flake lock` to pick it up.
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/f9887a8a434bfba06e20dfc77bc8e0628266af84";
+    nixpkgs.url = "github:NixOS/nixpkgs/c844c734907996d0ba3628f9b4815934b41e6248";
   };
 
   outputs =
