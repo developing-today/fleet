@@ -13,12 +13,15 @@
   # by definition the newest revision Hydra has fully evaluated and
   # built for the channel, which maximises cache.nixos.org hit rate.
   # Never pin an arbitrary master snapshot here.
+  # Take the newest channel release that cache.nixos.org has for
+  # aarch64-darwin: the tip of 2026-12-30 was not (onnxruntime, colima,
+  # pgcli uncached; microsoft-gsl failing), so this is 2026-12-17.
   #
   # To move the fleet: update the rev below to the current
   # nixpkgs-unstable tip, run `nix flake lock`, merge; then each
   # consumer runs `nix flake lock` to pick it up.
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/c844c734907996d0ba3628f9b4815934b41e6248";
+    nixpkgs.url = "github:NixOS/nixpkgs/1e69be93f90631933f1b6cb823bc985c152d2575";
   };
 
   outputs =
